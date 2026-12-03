@@ -86,17 +86,12 @@ rgb_bledom/
 
 ### Быстрый запуск
 
-Web Bluetooth API и ES Modules требуют запуска через **HTTPS** или **localhost** (открытие напрямую через `file://` блокируется политикой безопасности браузера).
+Локальный сервер **не требуется** — скрипты подключаются без CORS-ограничений и работают напрямую из папки:
 
-```bash
-# Python 3
-python3 -m http.server 8080
+1. Скачайте последний релиз (`Source code (zip)`) и распакуйте архив.
+2. Просто откройте файл **`index.html`** двойным кликом в **Google Chrome, Microsoft Edge, Brave или Opera**.
 
-# или Node.js
-npx serve -l 8080
-```
-
-Откройте `http://localhost:8080` в Chrome / Edge, либо опубликуйте репозиторий через **GitHub Pages** (`Settings → Pages → Deploy from a branch: main / root`).
+*(При желании приложение также можно открыть через `http://localhost:8080` или опубликовать через **GitHub Pages**: `Settings → Pages → Deploy from a branch: main / root`.)*
 
 ### Совместимость браузеров
 
@@ -193,17 +188,12 @@ rgb_bledom/
 
 ### Quick Start
 
-Web Bluetooth API and ES Modules require a secure context (**HTTPS** or **localhost**):
+**No local web server required** — scripts load cleanly over `file://` with zero CORS issues:
 
-```bash
-# Python 3
-python3 -m http.server 8080
+1. Download the latest release (`Source code (zip)`) and extract the folder.
+2. Double-click **`index.html`** to open it directly in **Google Chrome, Microsoft Edge, Brave, or Opera**.
 
-# or Node.js
-npx serve -l 8080
-```
-
-Then open `http://localhost:8080` in Chrome or Edge, or deploy directly via **GitHub Pages** (`Settings → Pages → Deploy from a branch: main / root`).
+*(You can also serve it over `http://localhost:8080` or deploy via **GitHub Pages**: `Settings → Pages → Deploy from a branch: main / root`.)*
 
 ### Browser Compatibility
 
