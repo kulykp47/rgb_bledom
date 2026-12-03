@@ -499,99 +499,6 @@
     container.appendChild(frag);
   }
 
-  function normalizeMac(input) {
-    const raw = String(input || '').trim();
-    if (!raw) {
-      return { valid: true, empty: true, isFull: false, formatted: '' };
-    }
-    const hex = raw.replace(/[:\-\s.]/g, '').toUpperCase();
-    if (!/^[0-9A-F]{4,12}$/.test(hex) || hex.length % 2 !== 0) {
-      return { valid: false, empty: false, isFull: false, formatted: raw };
-    }
-    const formatted = hex.match(/.{2}/g).join(':');
-    return { valid: true, empty: false, isFull: hex.length === 12, formatted };
-  }
-
-  function renderFavorites(container, favorites, activeFavoriteId, { isConnected, isConnecting, btSupported }) {
-    container.innerHTML = '';
-
-    if (!favorites || favorites.length === 0) {
-      container.innerHTML =
-        '<div class="favorites-empty">Пока нет избранных лент. Подключите контроллер и нажмите «В избранное» или добавьте ленту по MAC-адресу вручную.</div>';
-      return;
-    }
-
-    const frag = document.createDocumentFragment();
-
-    for (const fav of favorites) {
-      const isActive = Boolean(isConnected && activeFavoriteId === fav.id);
-      const card = document.createElement('div');
-      card.className = `favorite-card${isActive ? ' is-active' : ''}`;
-      card.dataset.favoriteId = fav.id;
-
-      const metaParts = [];
-      if (fav.bleName) metaParts.push(fav.bleName);
-      if (fav.channelOrder && fav.channelOrder !== 'RGB') metaParts.push(fav.channelOrder);
-
-      const metaHtml = metaParts.length
-        ? `<span class="favorite-ble-name">${escapeHtml(metaParts.join(' · '))}</span>`
-        : '<span class="favorite-ble-name is-unbound">Привяжется при подключении</span>';
-
-      let idBadgeHtml = '<code class="favorite-mac is-empty">Не привязана</code>';
-      if (fav.mac) {
-        idBadgeHtml = `<code class="favorite-mac">${escapeHtml(fav.mac)}</code>`;
-      } else if (fav.deviceId) {
-        const shortId = fav.deviceId.length > 14 ? `${fav.deviceId.slice(0, 12)}…` : fav.deviceId;
-        idBadgeHtml = `<code class="favorite-mac" title="Уникальный ID Web Bluetooth: ${escapeHtml(fav.deviceId)}">ID: ${escapeHtml(shortId)}</code>`;
-      }
-
-      card.innerHTML = `
-        <div class="favorite-card-top">
-          <div class="favorite-title-wrap">
-            <span class="favorite-dot${isActive ? ' is-online' : ''}" aria-hidden="true"></span>
-            <strong class="favorite-name">${escapeHtml(fav.name)}</strong>
-          </div>
-          ${isActive ? '<span class="favorite-live-badge">Подключено</span>' : ''}
-        </div>
-        <div class="favorite-meta">
-          ${idBadgeHtml}
-          ${metaHtml}
-        </div>
-        <div class="favorite-actions">
-          <button
-            type="button"
-            class="btn ${isActive ? 'btn-secondary' : 'btn-primary'} btn-sm"
-            data-fav-action="connect"
-            ${isActive || isConnecting || !btSupported ? 'disabled' : ''}
-          >
-            ${isActive ? 'Активна' : 'Подключить'}
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm"
-            data-fav-action="edit"
-            title="Изменить название и MAC-адрес"
-          >
-            Изменить
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost btn-sm btn-ghost-danger"
-            data-fav-action="delete"
-            title="Удалить из избранного"
-            aria-label="Удалить ${escapeHtml(fav.name)}"
-          >
-            Удалить
-          </button>
-        </div>
-      `;
-
-      frag.appendChild(card);
-    }
-
-    container.appendChild(frag);
-  }
-
   function renderGattTree(container, servicesTree, activeCharUuid, onSelectChar) {
     container.innerHTML = '';
 
@@ -757,8 +664,6 @@
     LedStripVisualizer,
     renderPresets,
     renderEffects,
-    normalizeMac,
-    renderFavorites,
     renderGattTree,
     appendLogEntry,
     showToast,

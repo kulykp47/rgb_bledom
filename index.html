@@ -83,25 +83,6 @@
             Все BLE
           </button>
 
-          <button
-            id="btn-favorite-current"
-            type="button"
-            class="btn btn-secondary"
-            title="Добавить текущую подключённую ленту в избранное"
-            hidden
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-            <span>В избранное</span>
-          </button>
-
           <button id="btn-disconnect" type="button" class="btn btn-danger" hidden>
             Отключить
           </button>
@@ -182,78 +163,6 @@
             Открыть GATT-дерево
           </button>
         </div>
-      </section>
-
-      <!-- Favorite LED Strips Section -->
-      <section id="favorites-section" class="panel-card glass-panel favorites-section" aria-labelledby="heading-favorites">
-        <div class="card-header compact">
-          <div class="favorites-heading-group">
-            <h2 id="heading-favorites">Избранные ленты</h2>
-            <span id="favorites-count" class="favorites-count-badge">0</span>
-          </div>
-          <div class="favorites-toolbar">
-            <button id="btn-fav-add-current" type="button" class="btn btn-primary btn-sm" hidden>
-              ★ Добавить текущую
-            </button>
-            <button id="btn-fav-add-manual" type="button" class="btn btn-secondary btn-sm">
-              + Добавить ленту
-            </button>
-          </div>
-        </div>
-
-        <!-- Inline Add / Edit Favorite Form -->
-        <form id="favorite-form" class="favorite-form" hidden>
-          <div class="favorite-form-header">
-            <strong id="favorite-form-title">Добавить ленту в избранное</strong>
-            <code id="fav-device-id-badge" class="pill-code" hidden></code>
-          </div>
-          <div class="favorite-form-fields">
-            <div class="field-group">
-              <label for="fav-name-input">Название ленты</label>
-              <input
-                id="fav-name-input"
-                type="text"
-                class="text-input"
-                maxlength="40"
-                placeholder="Например: Подсветка стола, Спальня, ТВ"
-                required
-              />
-            </div>
-            <div class="field-group">
-              <label for="fav-mac-input">MAC-адрес (необязательно — для заметки)</label>
-              <input
-                id="fav-mac-input"
-                type="text"
-                class="text-input mono-input"
-                maxlength="20"
-                placeholder="Напр.: BE:37:3E:01:43:F8"
-                spellcheck="false"
-                autocomplete="off"
-              />
-            </div>
-            <div class="field-group">
-              <label for="fav-blename-input">BLE-имя контроллера (необязательно)</label>
-              <input
-                id="fav-blename-input"
-                type="text"
-                class="text-input mono-input"
-                maxlength="40"
-                placeholder="ELK-BLEDOM или LEDBLE-A1B2C3"
-                spellcheck="false"
-                autocomplete="off"
-              />
-            </div>
-          </div>
-          <p id="fav-mac-hint" class="helper-note">
-            Каждая лента привязывается по уникальному ID устройства Web Bluetooth автоматически. MAC-адрес можно указать как заметку из окна выбора браузера.
-          </p>
-          <div class="favorite-form-actions">
-            <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
-            <button id="btn-fav-cancel" type="button" class="btn btn-ghost btn-sm">Отмена</button>
-          </div>
-        </form>
-
-        <div id="favorites-grid" class="favorites-grid"></div>
       </section>
 
       <!-- Live LED Strip Status Indicator -->
