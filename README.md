@@ -1,7 +1,7 @@
 # RGB BLEDOM — Web Bluetooth RGB LED Controller
 
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-22d37a?style=flat-square)](./index.html)
-[![Vanilla JS](https://img.shields.io/badge/JavaScript-ES%20Modules-f7df1e?style=flat-square&logo=javascript&logoColor=000)](./js/app.js)
+[![Vanilla JS](https://img.shields.io/badge/JavaScript-Vanilla%20JS-f7df1e?style=flat-square&logo=javascript&logoColor=000)](./js/app.js)
 [![Web Bluetooth API](https://img.shields.io/badge/API-Web%20Bluetooth-0082fc?style=flat-square&logo=bluetooth&logoColor=fff)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API)
 
 **[Русский](#русский) · [English](#english)**
@@ -10,10 +10,14 @@
 
 ## Русский
 
-Лёгкое веб-приложение на чистом **HTML, CSS и Vanilla JavaScript (ES Modules)** без фреймворков и сборщиков для управления Bluetooth RGB LED-лентами на контроллерах **LEDBLE**, **Triones**, **ELK-BLEDOM**, **MELK** и совместимых BLE-контроллерах напрямую из браузера через **Web Bluetooth API**.
+Лёгкое веб-приложение на чистом **HTML, CSS и Vanilla JavaScript** без фреймворков и сборщиков для управления Bluetooth RGB LED-лентами на контроллерах **LEDBLE**, **Triones**, **ELK-BLEDOM**, **MELK** и совместимых BLE-контроллерах напрямую из браузера через **Web Bluetooth API**. Работает сразу при открытии `index.html` из локальной папки без сервера.
 
 ### Возможности
 
+- **Избранные ленты с пользовательскими названиями и фиксированным MAC-адресом:**
+  - Сохраняйте конкретные ленты в избранное с понятными названиями (например, «Подсветка стола», «Спальня», «ТВ») и фиксированным MAC-адресом (`AA:BB:CC:DD:EE:FF`).
+  - Автоматическая привязка к идентификатору устройства Web Bluetooth (`device.id`) и BLE-имени контроллера, сохранение порядка каналов RGB отдельно для каждой избранной ленты, редактирование и удаление (всё хранится в `localStorage`).
+  - Быстрое переключение и переподключение к избранным лентам в один клик (через кеш сессии / `getDevices()` или предфильтрованный выбор устройства).
 - **Два режима поиска BLE-устройств:**
   - **Быстрый поиск** по популярным префиксам (`LEDBLE`, `Triones`, `ELK-BLEDOM`, `MELK`, `QHM`, `LED`).
   - **Все BLE** (`acceptAllDevices: true`) для недорогих контроллеров с нестандартными именами.
@@ -23,7 +27,7 @@
 - **Надёжная передача пакетов:**
   - Сериализованная очередь записи GATT + троттлинг **70 мс** (leading + trailing edge) с гарантированной доставкой финального значения при движении по цветовому кругу и ползункам.
   - Автоматический выбор `writeValueWithoutResponse()` с фолбэком на `writeValueWithResponse()` / `writeValue()`.
-  - Обработка разрыва соединения `gattserverdisconnected` с мягким автопереподключением и кнопкой быстрого переподключения без повторного поиска.
+  - Обработка разрыва соединения `gattserverdisconnected` с мягким автопереподключением и кнопкой быстрого переподключения.
 - **Управление светом и эффектами:**
   - Кнопка питания с динамическим свечением в цвет текущей ленты.
   - Плавный интерактивный **Color Wheel на `<canvas>`** (поддержка мыши и touch-жестов) + редактируемый HEX и RGB-индикатор.
@@ -33,8 +37,6 @@
 - **Калибровка и таймер сна:**
   - Переключение порядка каналов (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) с сохранением в `localStorage`.
   - Таймер автовыключения (`15 / 30 / 60 мин` + произвольное время до 720 мин) с обратным отсчётом в шапке и карточке таймера.
-- **Демо-режим (виртуальная LED-лента):**
-  - Полноценный симулятор контроллера с анимированной визуализацией 24 светодиодов, виртуальным GATT-деревом и логированием всех HEX-пакетов — удобно тестировать без реальной ленты.
 - **Сворачиваемая консоль отладки BLE (GATT & HEX):**
   - Интерактивное дерево всех GATT Services и Characteristics с их флагами (`read`, `write`, `writeWithoutResponse`, `notify`, `indicate`).
   - Лог отправленных HEX-пакетов с временными метками (копирование и очистка).
@@ -74,13 +76,13 @@
 
 ```text
 rgb_bledom/
-├── index.html          # Семантическая разметка приложения
+├── index.html          # Семантическая разметка приложения (работает напрямую по file://)
 ├── styles.css          # Mobile-first тёмная тема, glassmorphism, динамическая подсветка
 ├── js/
 │   ├── protocols.js    # Протоколы BLE (Triones / ELK-BLEDOM), перестановка RGB, HEX-парсер
-│   ├── ble.js          # Класс BleLedController (Web Bluetooth, очередь, троттлинг, симулятор)
-│   ├── ui.js           # Canvas ColorWheel, визуализатор ленты, рендер GATT-дерева и логов
-│   └── app.js          # Координация состояния, localStorage, таймер и обработчики UI
+│   ├── ble.js          # Класс BleLedController (Web Bluetooth, избранные, очередь, троттлинг)
+│   ├── ui.js           # Canvas ColorWheel, карточки избранного, рендер GATT-дерева и логов
+│   └── app.js          # Координация состояния, избранных лент, localStorage и таймера
 └── README.md
 ```
 
@@ -99,23 +101,28 @@ rgb_bledom/
 | --- | --- | --- |
 | Chrome / Edge / Brave / Opera (Windows, macOS, Linux, Android) | Полная | Рекомендуемая среда |
 | Chrome на Linux | Может требовать флаг | `chrome://flags/#enable-experimental-web-platform-features` |
-| Safari (macOS / iOS) | Нет | Доступен **Демо-режим** |
-| Firefox | Нет | Доступен **Демо-режим** |
+| Safari (macOS / iOS) | Нет | Web Bluetooth не реализован в Safari |
+| Firefox | Нет | Web Bluetooth не реализован в Firefox |
 
 ### Решение частых проблем
 
 - **Контроллер не находится через «Подключить»:** нажмите **«Все BLE»**, чтобы увидеть устройства с нестандартными именами.
-- **Перепутаны цвета (например, красный светится зелёным):** откройте блок **«Калибровка RGB»** и переключите порядок каналов (`GRB`, `BRG`, `BGR` и др.).
+- **Несколько одинаковых лент дома:** добавьте каждую в **«Избранные ленты»**, укажите понятное название и её фиксированный MAC-адрес (`AA:BB:CC:DD:EE:FF`).
+- **Перепутаны цвета (например, красный светится зелёным):** откройте блок **«Калибровка RGB»** и переключите порядок каналов (`GRB`, `BRG`, `BGR` и др.) — настройка сохраняется отдельно для избранной ленты.
 - **Неизвестный контроллер подключился, но не реагирует:** разверните **«Консоль отладки BLE»**, выберите другую характеристику с флагом `write` / `writeNoResp`, попробуйте переключить профиль пакетов или отправьте тестовый HEX-пакет вручную.
 
 ---
 
 ## English
 
-A zero-dependency web application built with pure **HTML, CSS, and Vanilla JavaScript (ES Modules)** for controlling Bluetooth RGB LED strips (**LEDBLE**, **Triones**, **ELK-BLEDOM**, **MELK**, and compatible BLE controllers) directly from the browser via the **Web Bluetooth API**.
+A zero-dependency web application built with pure **HTML, CSS, and Vanilla JavaScript** for controlling Bluetooth RGB LED strips (**LEDBLE**, **Triones**, **ELK-BLEDOM**, **MELK**, and compatible BLE controllers) directly from the browser via the **Web Bluetooth API**. Works straight out of the box by double-clicking `index.html` with no local server required.
 
 ### Features
 
+- **Favorite LED Strips (Custom Names & Fixed MAC Addresses):**
+  - Save specific LED strips to Favorites with custom labels (e.g., "Desk Backlight", "Bedroom", "TV") and their fixed MAC address (`AA:BB:CC:DD:EE:FF`).
+  - Automatically binds to Web Bluetooth `device.id` and BLE advertised name on connect, remembers per-strip RGB channel order, and supports editing & deletion (persisted in `localStorage`).
+  - Quick reconnect/switching from favorite cards (using session cache / `getDevices()` or pre-filtered BLE picker).
 - **Dual BLE Device Discovery:**
   - **Quick Scan** filtered by common controller prefixes (`LEDBLE`, `Triones`, `ELK-BLEDOM`, `MELK`, `QHM`, `LED`).
   - **All BLE Devices** (`acceptAllDevices: true`) for inexpensive generic controllers with non-standard advertising names.
@@ -135,8 +142,6 @@ A zero-dependency web application built with pure **HTML, CSS, and Vanilla JavaS
 - **RGB Calibration & Sleep Timer:**
   - Switchable channel order (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) persisted in `localStorage`.
   - Auto-off sleep timer (`15 / 30 / 60 min` + custom duration up to 720 min) with live countdown.
-- **Demo Mode (Virtual LED Strip Simulator):**
-  - Full interactive simulator with an animated 24-LED strip preview, simulated GATT tree, and HEX packet logging — test the full interface without physical BLE hardware.
 - **Collapsible BLE Debug Console (GATT & HEX):**
   - Interactive GATT Services & Characteristics explorer with property badges (`read`, `write`, `writeWithoutResponse`, `notify`, `indicate`).
   - Timestamped HEX packet log with copy & clear actions.
@@ -176,13 +181,13 @@ A zero-dependency web application built with pure **HTML, CSS, and Vanilla JavaS
 
 ```text
 rgb_bledom/
-├── index.html          # Semantic HTML5 markup
+├── index.html          # Semantic HTML5 markup (runs directly via file://)
 ├── styles.css          # Mobile-first dark glassmorphism theme & dynamic accent glow
 ├── js/
 │   ├── protocols.js    # BLE protocol packet builders (Triones / ELK-BLEDOM), RGB remap, HEX parser
-│   ├── ble.js          # BleLedController (Web Bluetooth, write queue, throttling, Demo simulator)
-│   ├── ui.js           # Canvas ColorWheel, LED strip visualizer, GATT tree & log renderers
-│   └── app.js          # State management, localStorage persistence, sleep timer & UI wiring
+│   ├── ble.js          # BleLedController (Web Bluetooth, favorite reconnect, write queue, throttling)
+│   ├── ui.js           # Canvas ColorWheel, favorite strip cards, GATT tree & log renderers
+│   └── app.js          # State management, Favorites, localStorage persistence, sleep timer & UI wiring
 └── README.md
 ```
 
@@ -201,11 +206,12 @@ rgb_bledom/
 | --- | --- | --- |
 | Chrome / Edge / Brave / Opera (Windows, macOS, Linux, Android) | Full | Recommended |
 | Chrome on Linux | May require flag | Enable `chrome://flags/#enable-experimental-web-platform-features` if needed |
-| Safari (macOS / iOS) | Not supported | **Demo Mode** works fully |
-| Firefox | Not supported | **Demo Mode** works fully |
+| Safari (macOS / iOS) | Not supported | Web Bluetooth is not supported in Safari |
+| Firefox | Not supported | Web Bluetooth is not supported in Firefox |
 
 ### Troubleshooting
 
 - **Controller does not appear in Quick Scan:** use **All BLE** (`acceptAllDevices: true`) to list devices with custom names.
-- **Wrong colors (e.g. Red displays as Green):** adjust the channel order (`GRB`, `BRG`, `BGR`, etc.) in the **RGB Calibration** panel.
+- **Multiple identical LED strips:** add each strip to **Favorites** with a custom name and its fixed MAC address (`AA:BB:CC:DD:EE:FF`).
+- **Wrong colors (e.g. Red displays as Green):** adjust the channel order (`GRB`, `BRG`, `BGR`, etc.) in the **RGB Calibration** panel — saved automatically per favorite strip.
 - **Unknown controller connects but does not respond:** open the **BLE Debug Console**, select another writable characteristic (`write` / `writeNoResp`), switch protocol override, or send a test HEX packet manually.

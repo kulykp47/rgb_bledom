@@ -2,8 +2,9 @@
  * Main Application Entry Point
  * Works directly via file:// (<script defer>) and over HTTP/HTTPS.
  *
- * Coordinates state, localStorage persistence, BLE controller, ColorWheel,
- * Virtual LED Strip, Presets, Effects, Calibration, Sleep Timer & Debug Console.
+ * Coordinates state, localStorage persistence, Favorite LED Strips (with fixed MAC),
+ * BLE controller, ColorWheel, LED Strip indicator, Presets, Effects, Calibration,
+ * Sleep Timer & Debug Console.
  */
 ((root) => {
   'use strict';
@@ -31,6 +32,8 @@
     hexToRgb,
     renderPresets,
     renderEffects,
+    normalizeMac,
+    renderFavorites,
     renderGattTree,
     appendLogEntry,
     showToast,
@@ -43,6 +46,31 @@
   /* State & Persistence                                                      */
   /* ------------------------------------------------------------------------ */
 
+  function sanitizeFavorites(rawList) {
+    if (!Array.isArray(rawList)) return [];
+    const result = [];
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      const name = typeof item.name === 'string' ? item.name.trim() : '';
+      if (!name) continue;
+      const macInfo = normalizeMac(item.mac || '');
+      result.push({
+        id:
+          typeof item.id === 'string' && item.id
+            ? item.id
+            : `fav_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name: name.slice(0, 40),
+        mac: macInfo.valid ? macInfo.formatted : '',
+        deviceId: typeof item.deviceId === 'string' ? item.deviceId : '',
+        bleName: typeof item.bleName === 'string' ? item.bleName.trim().slice(0, 40) : '',
+        profile: typeof item.profile === 'string' ? item.profile : '',
+        channelOrder: CHANNEL_ORDERS.includes(item.channelOrder) ? item.channelOrder : 'RGB',
+        createdAt: Number.isFinite(item.createdAt) ? item.createdAt : Date.now(),
+      });
+    }
+    return result;
+  }
+
   function loadSavedState() {
     const fallback = {
       rgb: { r: 255, g: 158, b: 44 },
@@ -51,6 +79,7 @@
       channelOrder: 'RGB',
       effectId: EFFECTS[0].id,
       presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
+      favorites: [],
       debugOpen: false,
     };
 
@@ -95,6 +124,7 @@
           : fallback.channelOrder,
         effectId: EFFECTS.some((e) => e.id === parsed.effectId) ? parsed.effectId : fallback.effectId,
         presets,
+        favorites: sanitizeFavorites(parsed.favorites),
         debugOpen: Boolean(parsed.debugOpen),
       };
     } catch {
@@ -116,6 +146,11 @@
       channelOrder: persisted.channelOrder,
       presets: persisted.presets,
       presetEditMode: false,
+      favorites: persisted.favorites,
+      activeFavoriteId: null,
+      pendingFavoriteBindId: null,
+      favoriteFormMode: null, // 'add-current' | 'add-manual' | 'edit' | null
+      editingFavoriteId: null,
       debugOpen: persisted.debugOpen,
       packetCount: 0,
       timerEndMs: null,
@@ -133,6 +168,7 @@
             channelOrder: state.channelOrder,
             effectId: state.effectId,
             presets: state.presets,
+            favorites: state.favorites,
             debugOpen: state.debugOpen,
           })
         );
@@ -150,19 +186,30 @@
       headerTimerBadge: $('header-timer-badge'),
       btnConnectQuick: $('btn-connect-quick'),
       btnConnectAll: $('btn-connect-all'),
+      btnFavoriteCurrent: $('btn-favorite-current'),
       btnDisconnect: $('btn-disconnect'),
-      demoToggle: $('demo-mode-toggle'),
 
       compatBanner: $('compat-banner'),
       compatTitle: $('compat-title'),
       compatMessage: $('compat-message'),
-      btnCompatDemo: $('btn-compat-demo'),
       reconnectBanner: $('reconnect-banner'),
       reconnectDeviceName: $('reconnect-device-name'),
       btnQuickReconnect: $('btn-quick-reconnect'),
       btnDismissReconnect: $('btn-dismiss-reconnect'),
       manualBanner: $('manual-banner'),
       btnOpenManualDebug: $('btn-open-manual-debug'),
+
+      // Favorites
+      favoritesCount: $('favorites-count'),
+      btnFavAddCurrent: $('btn-fav-add-current'),
+      btnFavAddManual: $('btn-fav-add-manual'),
+      favoriteForm: $('favorite-form'),
+      favoriteFormTitle: $('favorite-form-title'),
+      favNameInput: $('fav-name-input'),
+      favMacInput: $('fav-mac-input'),
+      favBleNameInput: $('fav-blename-input'),
+      btnFavCancel: $('btn-fav-cancel'),
+      favoritesGrid: $('favorites-grid'),
 
       stripContainer: $('led-strip-visualizer'),
       stripModeLabel: $('strip-mode-label'),
@@ -216,6 +263,88 @@
     const ble = new BleLedController({ throttleMs: 70, autoReconnect: true });
     const stripVisualizer = new LedStripVisualizer(els.stripContainer, 24);
     let colorWheel = null;
+
+    /* ---------------------------------------------------------------------- */
+    /* Favorites Helpers                                                      */
+    /* ---------------------------------------------------------------------- */
+
+    function findMatchingFavorite(snap) {
+      if (!snap || !snap.isConnected) return null;
+
+      // 1. Exact browser BluetoothDevice ID match
+      if (snap.deviceId) {
+        const byId = state.favorites.find((f) => f.deviceId && f.deviceId === snap.deviceId);
+        if (byId) return byId;
+      }
+
+      // 2. Exact advertised BLE name match (when unique)
+      if (snap.bleName) {
+        const matches = state.favorites.filter(
+          (f) => f.bleName && f.bleName.toLowerCase() === snap.bleName.toLowerCase()
+        );
+        if (matches.length === 1) return matches[0];
+      }
+
+      return null;
+    }
+
+    function getActiveFavorite() {
+      if (!state.activeFavoriteId) return null;
+      return state.favorites.find((f) => f.id === state.activeFavoriteId) || null;
+    }
+
+    function refreshFavoritesUI(snap = ble.getSnapshot()) {
+      const compat = checkWebBluetoothSupport();
+      els.favoritesCount.textContent = String(state.favorites.length);
+
+      const canAddCurrent = Boolean(snap.isConnected && !state.activeFavoriteId);
+      els.btnFavoriteCurrent.hidden = !canAddCurrent;
+      els.btnFavAddCurrent.hidden = !canAddCurrent;
+
+      renderFavorites(els.favoritesGrid, state.favorites, state.activeFavoriteId, {
+        isConnected: snap.isConnected,
+        isConnecting: snap.isConnecting,
+        btSupported: compat.supported,
+      });
+    }
+
+    function openFavoriteForm(mode, fav = null) {
+      state.favoriteFormMode = mode;
+      state.editingFavoriteId = fav ? fav.id : null;
+
+      if (mode === 'edit' && fav) {
+        els.favoriteFormTitle.textContent = `Редактировать «${fav.name}»`;
+        els.favNameInput.value = fav.name;
+        els.favMacInput.value = fav.mac || '';
+        els.favBleNameInput.value = fav.bleName || '';
+      } else if (mode === 'add-current') {
+        const snap = ble.getSnapshot();
+        els.favoriteFormTitle.textContent = 'Добавить подключённую ленту в избранное';
+        els.favNameInput.value = snap.bleName || '';
+        els.favMacInput.value = '';
+        els.favBleNameInput.value = snap.bleName || '';
+      } else {
+        els.favoriteFormTitle.textContent = 'Добавить ленту в избранное';
+        els.favNameInput.value = '';
+        els.favMacInput.value = '';
+        els.favBleNameInput.value = '';
+      }
+
+      els.favoriteForm.hidden = false;
+      els.favNameInput.focus();
+      els.favNameInput.select();
+    }
+
+    function closeFavoriteForm() {
+      state.favoriteFormMode = null;
+      state.editingFavoriteId = null;
+      els.favoriteForm.hidden = true;
+      els.favoriteForm.reset();
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* Dynamic Theme & Visual Sync                                            */
+    /* ---------------------------------------------------------------------- */
 
     function updateDynamicTheme() {
       const docRoot = document.documentElement;
@@ -298,6 +427,10 @@
       });
     }
 
+    /* ---------------------------------------------------------------------- */
+    /* BLE Command Dispatchers                                                */
+    /* ---------------------------------------------------------------------- */
+
     function sendCurrentColor({ throttled = false } = {}) {
       if (!ble.isConnected) return;
       const profile = ble.activeProfile;
@@ -359,39 +492,50 @@
       }
     }
 
+    /* ---------------------------------------------------------------------- */
+    /* BLE UI Synchronization                                                 */
+    /* ---------------------------------------------------------------------- */
+
     function updateBleUI(snap) {
       const statusPill = els.statusDot.closest('.status-pill');
+
+      if (!snap.isConnected) {
+        state.activeFavoriteId = null;
+      } else if (!state.activeFavoriteId) {
+        const matched = findMatchingFavorite(snap);
+        if (matched) {
+          state.activeFavoriteId = matched.id;
+        }
+      }
+
+      const activeFav = getActiveFavorite();
 
       if (snap.isConnecting) {
         els.statusText.textContent = 'Подключение...';
         els.statusMeta.textContent = 'Поиск сервисов GATT';
         statusPill?.setAttribute('data-state', 'connecting');
-      } else if (snap.isDemo) {
-        els.statusText.textContent = 'Демо-режим';
-        els.statusMeta.textContent = `${snap.deviceName} · ${snap.profileMeta.shortLabel}`;
-        statusPill?.setAttribute('data-state', 'demo');
       } else if (snap.isConnected) {
-        els.statusText.textContent = 'Подключено';
+        const displayName = activeFav ? activeFav.name : snap.deviceName;
         const protoLabel = snap.needsManualCharacteristic
           ? 'Ручной выбор характеристики'
           : snap.profileMeta.shortLabel;
-        els.statusMeta.textContent = `${snap.deviceName} · ${protoLabel}`;
+        const metaBits = [activeFav?.mac, protoLabel].filter(Boolean).join(' · ');
+
+        els.statusText.textContent = activeFav ? `★ ${displayName}` : 'Подключено';
+        els.statusMeta.textContent = activeFav ? metaBits : `${snap.deviceName} · ${protoLabel}`;
         statusPill?.setAttribute('data-state', 'connected');
       } else {
         els.statusText.textContent = 'Отключено';
-        els.statusMeta.textContent = 'Выберите контроллер или Демо-режим';
+        els.statusMeta.textContent = 'Подключите Bluetooth-ленту';
         statusPill?.setAttribute('data-state', 'disconnected');
       }
-
-      els.demoToggle.checked = snap.isDemo;
-      els.btnCompatDemo.hidden = snap.isDemo;
 
       const compat = checkWebBluetoothSupport();
       const busy = snap.isConnecting;
       els.btnConnectQuick.disabled = busy || !compat.supported;
       els.btnConnectAll.disabled = busy || !compat.supported;
-      els.btnDisconnect.hidden = !snap.isConnected || snap.isDemo;
-      els.btnConnectQuick.hidden = snap.isConnected && !snap.isDemo;
+      els.btnDisconnect.hidden = !snap.isConnected;
+      els.btnConnectQuick.hidden = snap.isConnected;
 
       els.manualBanner.hidden = !snap.needsManualCharacteristic;
 
@@ -408,6 +552,8 @@
         els.activeTargetReadout.textContent = 'Нет активного подключения';
       }
 
+      refreshFavoritesUI(snap);
+
       renderGattTree(els.gattTreeContainer, snap.servicesTree, snap.activeCharUuid, (svcUuid, charUuid) => {
         const ok = ble.selectCharacteristic(svcUuid, charUuid);
         if (ok) {
@@ -419,6 +565,10 @@
         }
       });
     }
+
+    /* ---------------------------------------------------------------------- */
+    /* Sleep Timer                                                            */
+    /* ---------------------------------------------------------------------- */
 
     function updateTimerDisplay() {
       if (!state.timerEndMs) {
@@ -474,6 +624,10 @@
       showToast(els.toastContainer, `Таймер автовыключения установлен на ${mins} мин`, 'success');
     }
 
+    /* ---------------------------------------------------------------------- */
+    /* Debug Console Accordion                                                */
+    /* ---------------------------------------------------------------------- */
+
     function setDebugOpen(isOpen) {
       state.debugOpen = Boolean(isOpen);
       els.debugBody.hidden = !state.debugOpen;
@@ -482,28 +636,70 @@
       saveState();
     }
 
+    /* ---------------------------------------------------------------------- */
+    /* Event Wiring                                                           */
+    /* ---------------------------------------------------------------------- */
+
     function setupEvents() {
       ble.addEventListener('statechange', (e) => updateBleUI(e.detail));
 
       ble.addEventListener('connected', (e) => {
         const snap = e.detail;
+
+        // Bind pending favorite if connection was initiated from a favorite card
+        let matchedFav = null;
+        if (state.pendingFavoriteBindId) {
+          const targetFav = state.favorites.find((f) => f.id === state.pendingFavoriteBindId);
+          state.pendingFavoriteBindId = null;
+          if (targetFav) {
+            targetFav.deviceId = snap.deviceId || targetFav.deviceId;
+            targetFav.bleName = snap.bleName || targetFav.bleName;
+            targetFav.profile = snap.detectedProfile || targetFav.profile;
+            matchedFav = targetFav;
+            saveState();
+          }
+        }
+
+        if (!matchedFav) {
+          matchedFav = findMatchingFavorite(snap);
+          if (matchedFav && snap.deviceId && !matchedFav.deviceId) {
+            matchedFav.deviceId = snap.deviceId;
+            saveState();
+          }
+        }
+
+        state.activeFavoriteId = matchedFav ? matchedFav.id : null;
+
+        // Apply favorite's saved channel order if present
+        if (matchedFav && CHANNEL_ORDERS.includes(matchedFav.channelOrder)) {
+          state.channelOrder = matchedFav.channelOrder;
+          refreshChannelOrderUI();
+        }
+
+        updateBleUI(snap);
+
+        const labelName = matchedFav ? matchedFav.name : snap.deviceName;
         showToast(
           els.toastContainer,
           snap.needsManualCharacteristic
-            ? `Подключено к ${snap.deviceName} — выберите характеристику записи вручную`
-            : `Подключено к ${snap.deviceName} (${snap.profileMeta.shortLabel})`,
+            ? `Подключено к «${labelName}» — выберите характеристику записи вручную`
+            : `Подключено к «${labelName}» (${snap.profileMeta.shortLabel})`,
           snap.needsManualCharacteristic ? 'warn' : 'success'
         );
       });
 
       ble.addEventListener('disconnected', (e) => {
         const { unexpected, deviceName, canReconnect } = e.detail;
+        const activeFav = getActiveFavorite();
+        const displayName = activeFav ? activeFav.name : deviceName;
+        state.activeFavoriteId = null;
+
         if (unexpected && canReconnect) {
-          els.reconnectDeviceName.textContent = deviceName;
+          els.reconnectDeviceName.textContent = displayName;
           els.reconnectBanner.hidden = false;
-          showToast(els.toastContainer, `Соединение с «${deviceName}» прервано`, 'warn', 4500);
+          showToast(els.toastContainer, `Соединение с «${displayName}» прервано`, 'warn', 4500);
         } else if (!unexpected) {
-          showToast(els.toastContainer, `Отключено от «${deviceName}»`, 'info');
+          showToast(els.toastContainer, `Отключено от «${displayName}»`, 'info');
         }
       });
 
@@ -522,6 +718,7 @@
       });
 
       const handleConnect = async (scanAll) => {
+        state.pendingFavoriteBindId = null;
         try {
           await ble.connect({ scanAll });
         } catch (err) {
@@ -534,21 +731,6 @@
       els.btnConnectQuick.addEventListener('click', () => handleConnect(false));
       els.btnConnectAll.addEventListener('click', () => handleConnect(true));
       els.btnDisconnect.addEventListener('click', () => ble.disconnect());
-
-      els.demoToggle.addEventListener('change', () => {
-        if (els.demoToggle.checked) {
-          ble.enableDemoMode();
-          showToast(els.toastContainer, 'Демо-режим включён — можно тестировать все функции без BLE', 'success');
-        } else {
-          ble.disableDemoMode();
-          showToast(els.toastContainer, 'Демо-режим выключен', 'info');
-        }
-      });
-
-      els.btnCompatDemo.addEventListener('click', () => {
-        ble.enableDemoMode();
-        showToast(els.toastContainer, 'Активирован виртуальный симулятор ленты', 'success');
-      });
 
       els.btnQuickReconnect.addEventListener('click', async () => {
         try {
@@ -567,6 +749,143 @@
         els.gattTreeContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
 
+      /* -- Favorites Events -- */
+      const openAddCurrent = () => {
+        if (!ble.isConnected) return;
+        openFavoriteForm('add-current');
+        els.favoriteForm.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+
+      els.btnFavoriteCurrent.addEventListener('click', openAddCurrent);
+      els.btnFavAddCurrent.addEventListener('click', openAddCurrent);
+      els.btnFavAddManual.addEventListener('click', () => openFavoriteForm('add-manual'));
+      els.btnFavCancel.addEventListener('click', () => closeFavoriteForm());
+
+      els.favoriteForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const name = els.favNameInput.value.trim();
+        if (!name) {
+          showToast(els.toastContainer, 'Введите название ленты', 'warn');
+          els.favNameInput.focus();
+          return;
+        }
+
+        const macInfo = normalizeMac(els.favMacInput.value);
+        if (!macInfo.valid) {
+          showToast(
+            els.toastContainer,
+            'Некорректный MAC-адрес. Используйте формат AA:BB:CC:DD:EE:FF (12 HEX-символов)',
+            'warn',
+            4200
+          );
+          els.favMacInput.focus();
+          return;
+        }
+
+        const bleName = els.favBleNameInput.value.trim();
+
+        // Check for duplicate MAC address (excluding current editing item)
+        if (macInfo.formatted) {
+          const dup = state.favorites.find(
+            (f) => f.mac === macInfo.formatted && f.id !== state.editingFavoriteId
+          );
+          if (dup) {
+            showToast(
+              els.toastContainer,
+              `MAC-адрес ${macInfo.formatted} уже сохранён у ленты «${dup.name}»`,
+              'warn',
+              4000
+            );
+            return;
+          }
+        }
+
+        if (state.favoriteFormMode === 'edit' && state.editingFavoriteId) {
+          const target = state.favorites.find((f) => f.id === state.editingFavoriteId);
+          if (target) {
+            target.name = name;
+            target.mac = macInfo.formatted;
+            target.bleName = bleName;
+            saveState();
+            closeFavoriteForm();
+            updateBleUI(ble.getSnapshot());
+            showToast(els.toastContainer, `Лента «${name}» обновлена`, 'success');
+          }
+          return;
+        }
+
+        const snap = ble.getSnapshot();
+        const isCurrent = state.favoriteFormMode === 'add-current' && snap.isConnected;
+        const newFav = {
+          id: `fav_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name,
+          mac: macInfo.formatted,
+          deviceId: isCurrent ? snap.deviceId || '' : '',
+          bleName: bleName || (isCurrent ? snap.bleName || '' : ''),
+          profile: isCurrent ? snap.detectedProfile || '' : '',
+          channelOrder: state.channelOrder,
+          createdAt: Date.now(),
+        };
+
+        state.favorites.unshift(newFav);
+        if (isCurrent) {
+          state.activeFavoriteId = newFav.id;
+        }
+
+        saveState();
+        closeFavoriteForm();
+        updateBleUI(ble.getSnapshot());
+        showToast(els.toastContainer, `Лента «${name}» добавлена в избранное`, 'success');
+      });
+
+      els.favoritesGrid.addEventListener('click', async (e) => {
+        const actionBtn = e.target.closest('[data-fav-action]');
+        if (!actionBtn) return;
+        const card = actionBtn.closest('[data-favorite-id]');
+        if (!card) return;
+        const favId = card.dataset.favoriteId;
+        const fav = state.favorites.find((f) => f.id === favId);
+        if (!fav) return;
+
+        const action = actionBtn.dataset.favAction;
+
+        if (action === 'edit') {
+          openFavoriteForm('edit', fav);
+          return;
+        }
+
+        if (action === 'delete') {
+          state.favorites = state.favorites.filter((f) => f.id !== favId);
+          if (state.activeFavoriteId === favId) {
+            state.activeFavoriteId = null;
+          }
+          if (state.editingFavoriteId === favId) {
+            closeFavoriteForm();
+          }
+          saveState();
+          updateBleUI(ble.getSnapshot());
+          showToast(els.toastContainer, `Лента «${fav.name}» удалена из избранного`, 'info');
+          return;
+        }
+
+        if (action === 'connect') {
+          state.pendingFavoriteBindId = fav.id;
+          try {
+            await ble.connectToFavorite(fav);
+          } catch (err) {
+            state.pendingFavoriteBindId = null;
+            if (err?.name !== 'NotFoundError') {
+              showToast(
+                els.toastContainer,
+                err?.message || `Не удалось подключиться к «${fav.name}»`,
+                'error'
+              );
+            }
+          }
+        }
+      });
+
+      /* -- Light Controls -- */
       els.btnPower.addEventListener('click', () => {
         state.power = !state.power;
         updateDynamicTheme();
@@ -746,8 +1065,13 @@
         if (!CHANNEL_ORDERS.includes(order)) return;
 
         state.channelOrder = order;
+        const activeFav = getActiveFavorite();
+        if (activeFav) {
+          activeFav.channelOrder = order;
+        }
         saveState();
         refreshChannelOrderUI();
+        refreshFavoritesUI();
         showToast(els.toastContainer, `Порядок каналов установлен: ${order}`, 'info', 2200);
 
         if (ble.isConnected && state.power && state.mode === 'static') {
@@ -807,7 +1131,7 @@
       els.manualHexForm.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (!ble.isConnected) {
-          showToast(els.toastContainer, 'Сначала подключите устройство или включите Демо-режим', 'warn');
+          showToast(els.toastContainer, 'Сначала подключите Bluetooth-контроллер', 'warn');
           return;
         }
         try {

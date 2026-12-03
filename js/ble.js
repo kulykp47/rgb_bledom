@@ -3,6 +3,15 @@
  *
  * Works directly via file:// (<script defer>) and over HTTP/HTTPS.
  * Exposes API on globalThis.RgbBledom.ble
+ *
+ * Features:
+ *  - Quick scan (known LED controller prefixes) & Scan All BLE devices
+ *  - Favorite strip direct reconnect (session cache + getDevices + filtered picker)
+ *  - Automatic GATT service/characteristic discovery & protocol detection
+ *  - Fallback manual characteristic selection for unknown controllers
+ *  - Serialized write queue + 70ms leading/trailing throttling with guaranteed final delivery
+ *  - writeValueWithoutResponse() with automatic fallback to writeValueWithResponse()/writeValue()
+ *  - gattserverdisconnected handling with quick reconnect & optional auto-reconnect
  */
 ((root) => {
   'use strict';
@@ -34,7 +43,7 @@
         reason: 'insecure_context',
         title: 'Требуется защищённый контекст (HTTPS, localhost или локальный файл в Chrome/Edge)',
         message:
-          'Web Bluetooth API заблокирован на незащищённом HTTP. Откройте index.html локально в Google Chrome / Microsoft Edge, либо через https:// / http://localhost, либо включите «Демо-режим».',
+          'Web Bluetooth API заблокирован браузером на незащищённом HTTP. Откройте index.html локально в Google Chrome / Microsoft Edge, либо через https:// или http://localhost.',
       };
     }
 
@@ -46,7 +55,7 @@
         reason: 'unsupported_browser',
         title: 'Браузер не поддерживает Web Bluetooth API',
         message:
-          'Safari, Firefox и браузеры на iOS не поддерживают Web Bluetooth. Откройте index.html в Google Chrome, Microsoft Edge, Opera или Brave (Windows, macOS, Linux, Android), либо протестируйте интерфейс в «Демо-режиме».',
+          'Safari, Firefox и браузеры на iOS не поддерживают Web Bluetooth. Откройте index.html в Google Chrome, Microsoft Edge, Opera или Brave (Windows, macOS, Linux, Android).',
       };
     }
 
@@ -60,78 +69,6 @@
     };
   }
 
-  /**
-   * Create a realistic simulated GATT tree for Demo Mode.
-   */
-  function createDemoServicesTree(profile) {
-    const isElk = profile === PROFILES.ELK_BLEDOM;
-
-    const genericAccess = {
-      uuid: '00001800-0000-1000-8000-00805f9b34fb',
-      shortUuid: '1800',
-      characteristics: [
-        {
-          uuid: '00002a00-0000-1000-8000-00805f9b34fb',
-          shortUuid: '2a00',
-          properties: { read: true, write: false, writeWithoutResponse: false, notify: false, indicate: false },
-          characteristic: null,
-        },
-      ],
-    };
-
-    if (isElk) {
-      return [
-        genericAccess,
-        {
-          uuid: '0000fff0-0000-1000-8000-00805f9b34fb',
-          shortUuid: 'fff0',
-          characteristics: [
-            {
-              uuid: '0000fff3-0000-1000-8000-00805f9b34fb',
-              shortUuid: 'fff3',
-              properties: { read: false, write: true, writeWithoutResponse: true, notify: false, indicate: false },
-              characteristic: null,
-            },
-            {
-              uuid: '0000fff4-0000-1000-8000-00805f9b34fb',
-              shortUuid: 'fff4',
-              properties: { read: false, write: false, writeWithoutResponse: false, notify: true, indicate: false },
-              characteristic: null,
-            },
-          ],
-        },
-      ];
-    }
-
-    return [
-      genericAccess,
-      {
-        uuid: '0000ffd5-0000-1000-8000-00805f9b34fb',
-        shortUuid: 'ffd5',
-        characteristics: [
-          {
-            uuid: '0000ffd9-0000-1000-8000-00805f9b34fb',
-            shortUuid: 'ffd9',
-            properties: { read: false, write: true, writeWithoutResponse: true, notify: false, indicate: false },
-            characteristic: null,
-          },
-        ],
-      },
-      {
-        uuid: '0000ffd0-0000-1000-8000-00805f9b34fb',
-        shortUuid: 'ffd0',
-        characteristics: [
-          {
-            uuid: '0000ffd4-0000-1000-8000-00805f9b34fb',
-            shortUuid: 'ffd4',
-            properties: { read: false, write: false, writeWithoutResponse: false, notify: true, indicate: false },
-            characteristic: null,
-          },
-        ],
-      },
-    ];
-  }
-
   class BleLedController extends EventTarget {
     constructor(options = {}) {
       super();
@@ -140,6 +77,8 @@
 
       this.device = null;
       this.server = null;
+      this.deviceCache = new Map(); // device.id -> BluetoothDevice
+
       this.servicesTree = [];
       this.activeServiceUuid = null;
       this.activeCharEntry = null;
@@ -147,8 +86,6 @@
       this.detectedProfile = null;
       this.protocolOverride = 'auto'; // 'auto' | 'triones' | 'elk-bledom'
 
-      this.isDemo = false;
-      this.demoProfile = PROFILES.TRIONES;
       this.isConnecting = false;
       this._intentionalDisconnect = false;
       this._reconnecting = false;
@@ -164,14 +101,18 @@
     }
 
     get isConnected() {
-      if (this.isDemo) return true;
       return Boolean(this.device && this.device.gatt && this.device.gatt.connected);
     }
 
+    get deviceId() {
+      return this.device?.id || null;
+    }
+
+    get bleName() {
+      return this.device?.name || '';
+    }
+
     get deviceName() {
-      if (this.isDemo) {
-        return this.demoProfile === PROFILES.ELK_BLEDOM ? 'ELK-BLEDOM (Демо)' : 'LEDBLE-DEMO (Демо)';
-      }
       return this.device?.name || this.device?.id || 'Неизвестное устройство';
     }
 
@@ -179,18 +120,15 @@
       if (this.protocolOverride !== 'auto') {
         return this.protocolOverride;
       }
-      if (this.isDemo) {
-        return this.demoProfile;
-      }
       return this.detectedProfile || PROFILES.TRIONES;
     }
 
     get needsManualCharacteristic() {
-      return this.isConnected && !this.isDemo && !this.activeCharEntry;
+      return this.isConnected && !this.activeCharEntry;
     }
 
     get canQuickReconnect() {
-      return !this.isDemo && Boolean(this.device) && !this.isConnected;
+      return Boolean(this.device) && !this.isConnected;
     }
 
     _emit(type, detail = {}) {
@@ -206,65 +144,9 @@
       });
     }
 
-    enableDemoMode(profile = this.demoProfile) {
-      if (!this.isDemo && this.device?.gatt?.connected) {
-        this._intentionalDisconnect = true;
-        try {
-          this.device.gatt.disconnect();
-        } catch {
-          // ignore
-        }
-      }
-
-      this._clearPendingWrites();
-      this.isDemo = true;
-      this.demoProfile = profile === PROFILES.ELK_BLEDOM ? PROFILES.ELK_BLEDOM : PROFILES.TRIONES;
-      this.servicesTree = createDemoServicesTree(this.demoProfile);
-
-      const detected = detectProtocolFromServices(this.servicesTree);
-      this.detectedProfile = detected.profile;
-      this.activeServiceUuid = detected.serviceUuid;
-      this.activeCharEntry = detected.characteristic;
-
-      this._log('demo', `Демо-режим активирован (${PROFILE_META[this.activeProfile].shortLabel})`, {
-        device: this.deviceName,
-      });
-
-      this._emit('statechange', this.getSnapshot());
-    }
-
-    setDemoProfile(profile) {
-      this.demoProfile = profile === PROFILES.ELK_BLEDOM ? PROFILES.ELK_BLEDOM : PROFILES.TRIONES;
-      if (this.isDemo) {
-        this.servicesTree = createDemoServicesTree(this.demoProfile);
-        const detected = detectProtocolFromServices(this.servicesTree);
-        this.detectedProfile = detected.profile;
-        this.activeServiceUuid = detected.serviceUuid;
-        this.activeCharEntry = detected.characteristic;
-        this._log('demo', `Симулятор переключён на ${PROFILE_META[this.demoProfile].label}`);
-        this._emit('statechange', this.getSnapshot());
-      }
-    }
-
-    disableDemoMode() {
-      if (!this.isDemo) return;
-      this._clearPendingWrites();
-      this.isDemo = false;
-      this.servicesTree = [];
-      this.activeServiceUuid = null;
-      this.activeCharEntry = null;
-      this.detectedProfile = null;
-      this._log('sys', 'Демо-режим отключён');
-      this._emit('statechange', this.getSnapshot());
-    }
-
     setProtocolOverride(override) {
       if (!['auto', PROFILES.TRIONES, PROFILES.ELK_BLEDOM].includes(override)) return;
       this.protocolOverride = override;
-      if (this.isDemo && override !== 'auto') {
-        this.setDemoProfile(override);
-        return;
-      }
       this._log(
         'sys',
         override === 'auto'
@@ -274,14 +156,14 @@
       this._emit('statechange', this.getSnapshot());
     }
 
+    /**
+     * Request a Bluetooth device and connect to its GATT server.
+     * @param {{ scanAll?: boolean }} options
+     */
     async connect({ scanAll = false } = {}) {
       const support = checkWebBluetoothSupport();
       if (!support.supported) {
         throw new Error(support.title);
-      }
-
-      if (this.isDemo) {
-        this.disableDemoMode();
       }
 
       this.isConnecting = true;
@@ -306,24 +188,7 @@
         );
 
         const device = await navigator.bluetooth.requestDevice(requestOptions);
-
-        if (this.device && this.device !== device) {
-          this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
-          if (this.device.gatt?.connected) {
-            this._intentionalDisconnect = true;
-            try {
-              this.device.gatt.disconnect();
-            } catch {
-              // ignore
-            }
-          }
-        }
-
-        this.device = device;
-        this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
-        this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
-
-        await this._connectGattAndDiscover();
+        await this._attachAndConnect(device);
         return this.getSnapshot();
       } catch (err) {
         if (err?.name === 'NotFoundError') {
@@ -338,12 +203,133 @@
       }
     }
 
+    /**
+     * Connect to a saved favorite strip.
+     * 1. Uses session deviceCache if this strip was connected earlier in the session.
+     * 2. Uses navigator.bluetooth.getDevices() if browser persistent permissions are enabled.
+     * 3. Falls back to requestDevice() pre-filtered by bleName (or all devices to bind a manual MAC entry).
+     */
+    async connectToFavorite(favorite, { forcePicker = false } = {}) {
+      const support = checkWebBluetoothSupport();
+      if (!support.supported) {
+        throw new Error(support.title);
+      }
+
+      this.isConnecting = true;
+      this._emit('statechange', this.getSnapshot());
+
+      try {
+        let targetDevice = null;
+
+        if (!forcePicker) {
+          // 1. Check in-memory session cache by deviceId or bleName
+          if (favorite.deviceId && this.deviceCache.has(favorite.deviceId)) {
+            targetDevice = this.deviceCache.get(favorite.deviceId);
+          } else if (favorite.bleName) {
+            for (const dev of this.deviceCache.values()) {
+              if (dev.name && dev.name === favorite.bleName) {
+                targetDevice = dev;
+                break;
+              }
+            }
+          }
+
+          // 2. Check browser persistent permitted devices (if supported)
+          if (!targetDevice && typeof navigator.bluetooth.getDevices === 'function') {
+            try {
+              const permitted = await navigator.bluetooth.getDevices();
+              targetDevice =
+                permitted.find(
+                  (d) =>
+                    (favorite.deviceId && d.id === favorite.deviceId) ||
+                    (favorite.bleName && d.name === favorite.bleName)
+                ) || null;
+              if (targetDevice) {
+                this.deviceCache.set(targetDevice.id, targetDevice);
+              }
+            } catch {
+              // Persistent getDevices may be unavailable in some contexts
+            }
+          }
+        }
+
+        // Try direct GATT connect if we found a cached/permitted device
+        if (targetDevice) {
+          this._log('sys', `Быстрое подключение к избранной ленте «${favorite.name}»...`);
+          try {
+            await this._attachAndConnect(targetDevice);
+            return this.getSnapshot();
+          } catch (directErr) {
+            this._log(
+              'warn',
+              `Прямое подключение не удалось (${directErr?.message || directErr}), открываем выбор устройства...`
+            );
+          }
+        }
+
+        // 3. Fallback: open browser BLE picker (filtered by exact bleName if known)
+        const hasBleName = Boolean(favorite.bleName && favorite.bleName.trim());
+        const requestOptions =
+          hasBleName && !forcePicker
+            ? {
+                filters: [{ name: favorite.bleName.trim() }],
+                optionalServices: OPTIONAL_SERVICES,
+              }
+            : {
+                acceptAllDevices: true,
+                optionalServices: OPTIONAL_SERVICES,
+              };
+
+        this._log(
+          'sys',
+          hasBleName && !forcePicker
+            ? `Поиск избранной ленты «${favorite.name}» (${favorite.bleName})...`
+            : `Выберите BLE-устройство для привязки к «${favorite.name}»${favorite.mac ? ` (${favorite.mac})` : ''}...`
+        );
+
+        const picked = await navigator.bluetooth.requestDevice(requestOptions);
+        await this._attachAndConnect(picked);
+        return this.getSnapshot();
+      } catch (err) {
+        if (err?.name === 'NotFoundError') {
+          this._log('sys', 'Выбор устройства отменён пользователем');
+        } else {
+          this._log('err', `Ошибка подключения к «${favorite.name}»: ${err?.message || err}`);
+        }
+        throw err;
+      } finally {
+        this.isConnecting = false;
+        this._emit('statechange', this.getSnapshot());
+      }
+    }
+
+    async _attachAndConnect(device) {
+      if (device?.id) {
+        this.deviceCache.set(device.id, device);
+      }
+
+      if (this.device && this.device !== device) {
+        this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
+        if (this.device.gatt?.connected) {
+          this._intentionalDisconnect = true;
+          try {
+            this.device.gatt.disconnect();
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      this.device = device;
+      this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
+      this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
+
+      await this._connectGattAndDiscover();
+    }
+
     async reconnect() {
       if (!this.device) {
         throw new Error('Нет сохранённого устройства для переподключения');
-      }
-      if (this.isDemo) {
-        this.disableDemoMode();
       }
 
       this.isConnecting = true;
@@ -364,10 +350,6 @@
 
     disconnect() {
       this._clearPendingWrites();
-      if (this.isDemo) {
-        this.disableDemoMode();
-        return;
-      }
       if (this.device?.gatt?.connected) {
         this._intentionalDisconnect = true;
         this._log('sys', `Отключение от ${this.deviceName}...`);
@@ -492,12 +474,12 @@
       this._emit('disconnected', { unexpected: true, deviceName: this.deviceName, canReconnect: true });
       this._emit('statechange', this.getSnapshot());
 
-      if (this.autoReconnect && this.device && !this._reconnecting && !this.isDemo) {
+      if (this.autoReconnect && this.device && !this._reconnecting) {
         this._reconnecting = true;
         this._log('sys', 'Попытка автоматического переподключения через 1.5 сек...');
         await new Promise((r) => setTimeout(r, 1500));
         try {
-          if (!this.isConnected && !this.isDemo && this.device) {
+          if (!this.isConnected && this.device) {
             await this.reconnect();
           }
         } catch {
@@ -599,16 +581,6 @@
     async _writeBytes(bytes, label) {
       const hex = bytesToHex(bytes);
 
-      if (this.isDemo) {
-        await new Promise((r) => setTimeout(r, 12));
-        this._log('demo', label, {
-          hex,
-          charUuid: this.activeCharEntry ? formatUuidLabel(this.activeCharEntry.uuid) : 'DEMO',
-          profile: PROFILE_META[this.activeProfile]?.shortLabel || this.activeProfile,
-        });
-        return;
-      }
-
       if (!this.activeCharEntry || !this.activeCharEntry.characteristic) {
         throw new Error('Характеристика для записи не выбрана. Выберите её в консоли отладки.');
       }
@@ -654,7 +626,8 @@
       return {
         isConnected: this.isConnected,
         isConnecting: this.isConnecting,
-        isDemo: this.isDemo,
+        deviceId: this.deviceId,
+        bleName: this.bleName,
         deviceName: this.deviceName,
         detectedProfile: this.detectedProfile,
         activeProfile: this.activeProfile,

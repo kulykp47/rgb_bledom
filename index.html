@@ -54,7 +54,7 @@
             <span id="status-dot" class="status-dot" aria-hidden="true"></span>
             <div class="status-copy">
               <span id="status-text" class="status-text">Отключено</span>
-              <span id="status-meta" class="status-meta">Выберите контроллер или Демо-режим</span>
+              <span id="status-meta" class="status-meta">Подключите Bluetooth-ленту</span>
             </div>
           </div>
           <span id="header-timer-badge" class="header-timer-badge" hidden>⏱ 00:00</span>
@@ -83,17 +83,28 @@
             Все BLE
           </button>
 
+          <button
+            id="btn-favorite-current"
+            type="button"
+            class="btn btn-secondary"
+            title="Добавить текущую подключённую ленту в избранное"
+            hidden
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 2L15.09 8.26L22 9.27L17 14.14L18.18 21.02L12 17.77L5.82 21.02L7 14.14L2 9.27L8.91 8.26L12 2Z"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>В избранное</span>
+          </button>
+
           <button id="btn-disconnect" type="button" class="btn btn-danger" hidden>
             Отключить
           </button>
-
-          <label class="demo-switch" for="demo-mode-toggle" title="Виртуальная лента-симулятор для тестирования без реального Bluetooth">
-            <input id="demo-mode-toggle" type="checkbox" />
-            <span class="demo-switch-track" aria-hidden="true">
-              <span class="demo-switch-thumb"></span>
-            </span>
-            <span class="demo-switch-label">Демо-режим</span>
-          </label>
         </div>
       </header>
 
@@ -113,11 +124,6 @@
         <div class="alert-content">
           <strong id="compat-title">Web Bluetooth недоступен</strong>
           <p id="compat-message"></p>
-        </div>
-        <div class="alert-actions">
-          <button id="btn-compat-demo" type="button" class="btn btn-secondary btn-sm">
-            Включить Демо-режим
-          </button>
         </div>
       </section>
 
@@ -178,10 +184,81 @@
         </div>
       </section>
 
-      <!-- Virtual LED Strip Preview Bar -->
-      <section class="strip-preview-card glass-panel" aria-label="Визуализация светодиодной ленты">
+      <!-- Favorite LED Strips Section -->
+      <section id="favorites-section" class="panel-card glass-panel favorites-section" aria-labelledby="heading-favorites">
+        <div class="card-header compact">
+          <div class="favorites-heading-group">
+            <h2 id="heading-favorites">Избранные ленты</h2>
+            <span id="favorites-count" class="favorites-count-badge">0</span>
+          </div>
+          <div class="favorites-toolbar">
+            <button id="btn-fav-add-current" type="button" class="btn btn-primary btn-sm" hidden>
+              ★ Добавить текущую
+            </button>
+            <button id="btn-fav-add-manual" type="button" class="btn btn-secondary btn-sm">
+              + Добавить ленту
+            </button>
+          </div>
+        </div>
+
+        <!-- Inline Add / Edit Favorite Form -->
+        <form id="favorite-form" class="favorite-form" hidden>
+          <div class="favorite-form-header">
+            <strong id="favorite-form-title">Добавить ленту в избранное</strong>
+          </div>
+          <div class="favorite-form-fields">
+            <div class="field-group">
+              <label for="fav-name-input">Название ленты</label>
+              <input
+                id="fav-name-input"
+                type="text"
+                class="text-input"
+                maxlength="40"
+                placeholder="Например: Подсветка стола, Спальня, ТВ"
+                required
+              />
+            </div>
+            <div class="field-group">
+              <label for="fav-mac-input">MAC-адрес (фиксированный)</label>
+              <input
+                id="fav-mac-input"
+                type="text"
+                class="text-input mono-input"
+                maxlength="20"
+                placeholder="BE:FF:10:00:A1:B2"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+            <div class="field-group">
+              <label for="fav-blename-input">BLE-имя контроллера (необязательно)</label>
+              <input
+                id="fav-blename-input"
+                type="text"
+                class="text-input mono-input"
+                maxlength="40"
+                placeholder="LEDBLE-A1B2C3 или ELK-BLEDOM"
+                spellcheck="false"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+          <p class="helper-note">
+            Фиксированный MAC-адрес сохраняется для удобного отличия ваших лент и привязывается к идентификатору устройства Web Bluetooth при подключении.
+          </p>
+          <div class="favorite-form-actions">
+            <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+            <button id="btn-fav-cancel" type="button" class="btn btn-ghost btn-sm">Отмена</button>
+          </div>
+        </form>
+
+        <div id="favorites-grid" class="favorites-grid"></div>
+      </section>
+
+      <!-- Live LED Strip Status Indicator -->
+      <section class="strip-preview-card glass-panel" aria-label="Индикатор состояния светодиодной ленты">
         <div class="strip-preview-header">
-          <span class="strip-preview-title">Виртуальная LED-лента</span>
+          <span class="strip-preview-title">Индикатор состояния ленты</span>
           <span id="strip-mode-label" class="strip-mode-label">Статический цвет #FF9E2C · Яркость 85%</span>
         </div>
         <div class="strip-track">
@@ -489,7 +566,7 @@
               </div>
               <div id="debug-log-container" class="debug-log-container" role="log" aria-live="off">
                 <div class="debug-empty">
-                  Лог пуст. Подключите контроллер или активируйте «Демо-режим».
+                  Лог пуст. Подключите Bluetooth-контроллер для просмотра отправляемых пакетов.
                 </div>
               </div>
 
