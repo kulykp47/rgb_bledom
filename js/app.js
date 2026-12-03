@@ -20,6 +20,7 @@
     buildSpeedPacket,
     parseHexString,
     formatUuidLabel,
+    extractMacFromText,
   } = ns.protocols;
 
   const { BleLedController, checkWebBluetoothSupport } = ns.ble;
@@ -208,6 +209,7 @@
       favNameInput: $('fav-name-input'),
       favMacInput: $('fav-mac-input'),
       favBleNameInput: $('fav-blename-input'),
+      favMacHint: $('fav-mac-hint'),
       btnFavCancel: $('btn-fav-cancel'),
       favoritesGrid: $('favorites-grid'),
 
@@ -268,6 +270,10 @@
     /* Favorites Helpers                                                      */
     /* ---------------------------------------------------------------------- */
 
+    function macHexOnly(mac) {
+      return String(mac || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+    }
+
     function findMatchingFavorite(snap) {
       if (!snap || !snap.isConnected) return null;
 
@@ -277,7 +283,24 @@
         if (byId) return byId;
       }
 
-      // 2. Exact advertised BLE name match (when unique)
+      // 2. Match by auto-detected MAC (exact full MAC or matching suffix)
+      const detHex = macHexOnly(snap.detectedMac || extractMacFromText(snap.bleName)?.mac);
+      if (detHex.length >= 4) {
+        const exactMac = state.favorites.find((f) => macHexOnly(f.mac) === detHex);
+        if (exactMac) return exactMac;
+
+        const suffixMatches = state.favorites.filter((f) => {
+          const fh = macHexOnly(f.mac);
+          if (fh.length < 4) return false;
+          return (
+            (detHex.length === 12 && fh.length < 12 && detHex.endsWith(fh)) ||
+            (fh.length === 12 && detHex.length < 12 && fh.endsWith(detHex))
+          );
+        });
+        if (suffixMatches.length === 1) return suffixMatches[0];
+      }
+
+      // 3. Exact advertised BLE name match (when unique)
       if (snap.bleName) {
         const matches = state.favorites.filter(
           (f) => f.bleName && f.bleName.toLowerCase() === snap.bleName.toLowerCase()
@@ -308,6 +331,27 @@
       });
     }
 
+    function updateFavoriteMacHint(mode, snap) {
+      if (mode !== 'add-current') {
+        els.favMacHint.textContent =
+          'Укажите фиксированный MAC-адрес (полный AA:BB:CC:DD:EE:FF или суффикс, например 0A:1B:2C) — он автоматически привяжется к контроллеру при подключении.';
+        return;
+      }
+
+      const detectedMac = snap.detectedMac || extractMacFromText(snap.bleName)?.mac || '';
+      const isFull = snap.detectedMacFull || macHexOnly(detectedMac).length === 12;
+      const source = snap.detectedMacSource || (detectedMac ? 'имя BLE' : '');
+
+      if (detectedMac && isFull) {
+        els.favMacHint.textContent = `MAC-адрес определён автоматически (${source}).`;
+      } else if (detectedMac) {
+        els.favMacHint.textContent = `Определён фрагмент MAC (${detectedMac}) из «${source}». Можно сохранить его или дополнить до полного адреса из окна выбора Bluetooth.`;
+      } else {
+        const shortDevId = snap.deviceId ? snap.deviceId.slice(0, 12) : 'Web Bluetooth';
+        els.favMacHint.textContent = `Контроллер не передаёт MAC через GATT/имя, а браузер скрывает аппаратный MAC по правилам Web Bluetooth. Привязка уже выполнена по ID устройства (${shortDevId}) — при желании впишите MAC из окна выбора браузера вручную.`;
+      }
+    }
+
     function openFavoriteForm(mode, fav = null) {
       state.favoriteFormMode = mode;
       state.editingFavoriteId = fav ? fav.id : null;
@@ -317,17 +361,21 @@
         els.favNameInput.value = fav.name;
         els.favMacInput.value = fav.mac || '';
         els.favBleNameInput.value = fav.bleName || '';
+        updateFavoriteMacHint('edit', ble.getSnapshot());
       } else if (mode === 'add-current') {
         const snap = ble.getSnapshot();
+        const autoMac = snap.detectedMac || extractMacFromText(snap.bleName)?.mac || '';
         els.favoriteFormTitle.textContent = 'Добавить подключённую ленту в избранное';
         els.favNameInput.value = snap.bleName || '';
-        els.favMacInput.value = '';
+        els.favMacInput.value = autoMac;
         els.favBleNameInput.value = snap.bleName || '';
+        updateFavoriteMacHint('add-current', snap);
       } else {
         els.favoriteFormTitle.textContent = 'Добавить ленту в избранное';
         els.favNameInput.value = '';
         els.favMacInput.value = '';
         els.favBleNameInput.value = '';
+        updateFavoriteMacHint('add-manual', ble.getSnapshot());
       }
 
       els.favoriteForm.hidden = false;
@@ -519,10 +567,11 @@
         const protoLabel = snap.needsManualCharacteristic
           ? 'Ручной выбор характеристики'
           : snap.profileMeta.shortLabel;
-        const metaBits = [activeFav?.mac, protoLabel].filter(Boolean).join(' · ');
+        const favMetaBits = [activeFav?.mac || snap.detectedMac, protoLabel].filter(Boolean).join(' · ');
+        const rawMetaBits = [snap.deviceName, snap.detectedMac, protoLabel].filter(Boolean).join(' · ');
 
         els.statusText.textContent = activeFav ? `★ ${displayName}` : 'Подключено';
-        els.statusMeta.textContent = activeFav ? metaBits : `${snap.deviceName} · ${protoLabel}`;
+        els.statusMeta.textContent = activeFav ? favMetaBits : rawMetaBits;
         statusPill?.setAttribute('data-state', 'connected');
       } else {
         els.statusText.textContent = 'Отключено';
@@ -655,6 +704,9 @@
             targetFav.deviceId = snap.deviceId || targetFav.deviceId;
             targetFav.bleName = snap.bleName || targetFav.bleName;
             targetFav.profile = snap.detectedProfile || targetFav.profile;
+            if (snap.detectedMac && macHexOnly(snap.detectedMac).length > macHexOnly(targetFav.mac).length) {
+              targetFav.mac = snap.detectedMac;
+            }
             matchedFav = targetFav;
             saveState();
           }
@@ -662,9 +714,21 @@
 
         if (!matchedFav) {
           matchedFav = findMatchingFavorite(snap);
-          if (matchedFav && snap.deviceId && !matchedFav.deviceId) {
-            matchedFav.deviceId = snap.deviceId;
-            saveState();
+          if (matchedFav) {
+            let changed = false;
+            if (snap.deviceId && !matchedFav.deviceId) {
+              matchedFav.deviceId = snap.deviceId;
+              changed = true;
+            }
+            if (snap.bleName && !matchedFav.bleName) {
+              matchedFav.bleName = snap.bleName;
+              changed = true;
+            }
+            if (snap.detectedMac && macHexOnly(snap.detectedMac).length > macHexOnly(matchedFav.mac).length) {
+              matchedFav.mac = snap.detectedMac;
+              changed = true;
+            }
+            if (changed) saveState();
           }
         }
 
@@ -686,6 +750,38 @@
             : `Подключено к «${labelName}» (${snap.profileMeta.shortLabel})`,
           snap.needsManualCharacteristic ? 'warn' : 'success'
         );
+      });
+
+      ble.addEventListener('mac-detected', (e) => {
+        const snap = e.detail;
+        if (!snap.detectedMac) return;
+
+        // Live-fill open "add-current" form if empty or only had a shorter suffix
+        if (
+          state.favoriteFormMode === 'add-current' &&
+          !els.favoriteForm.hidden &&
+          macHexOnly(snap.detectedMac).length > macHexOnly(els.favMacInput.value).length
+        ) {
+          els.favMacInput.value = snap.detectedMac;
+          updateFavoriteMacHint('add-current', snap);
+        }
+
+        // Upgrade matched/active favorite if its MAC was empty or partial
+        const activeFav = getActiveFavorite() || findMatchingFavorite(snap);
+        if (activeFav) {
+          let changed = false;
+          if (!state.activeFavoriteId) {
+            state.activeFavoriteId = activeFav.id;
+          }
+          if (macHexOnly(snap.detectedMac).length > macHexOnly(activeFav.mac).length) {
+            activeFav.mac = snap.detectedMac;
+            changed = true;
+          }
+          if (changed) {
+            saveState();
+            updateBleUI(snap);
+          }
+        }
       });
 
       ble.addEventListener('disconnected', (e) => {
@@ -761,6 +857,14 @@
       els.btnFavAddManual.addEventListener('click', () => openFavoriteForm('add-manual'));
       els.btnFavCancel.addEventListener('click', () => closeFavoriteForm());
 
+      els.favBleNameInput.addEventListener('input', () => {
+        if (els.favMacInput.value.trim()) return;
+        const extracted = extractMacFromText(els.favBleNameInput.value);
+        if (extracted?.mac) {
+          els.favMacInput.value = extracted.mac;
+        }
+      });
+
       els.favoriteForm.addEventListener('submit', (e) => {
         e.preventDefault();
         const name = els.favNameInput.value.trim();
@@ -774,7 +878,7 @@
         if (!macInfo.valid) {
           showToast(
             els.toastContainer,
-            'Некорректный MAC-адрес. Используйте формат AA:BB:CC:DD:EE:FF (12 HEX-символов)',
+            'Некорректный MAC-адрес. Введите полный адрес AA:BB:CC:DD:EE:FF или HEX-суффикс (например, 0A:1B:2C)',
             'warn',
             4200
           );

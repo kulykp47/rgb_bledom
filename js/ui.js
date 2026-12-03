@@ -502,14 +502,14 @@
   function normalizeMac(input) {
     const raw = String(input || '').trim();
     if (!raw) {
-      return { valid: true, empty: true, formatted: '' };
+      return { valid: true, empty: true, isFull: false, formatted: '' };
     }
     const hex = raw.replace(/[:\-\s.]/g, '').toUpperCase();
-    if (!/^[0-9A-F]{12}$/.test(hex)) {
-      return { valid: false, empty: false, formatted: raw };
+    if (!/^[0-9A-F]{4,12}$/.test(hex) || hex.length % 2 !== 0) {
+      return { valid: false, empty: false, isFull: false, formatted: raw };
     }
     const formatted = hex.match(/.{2}/g).join(':');
-    return { valid: true, empty: false, formatted };
+    return { valid: true, empty: false, isFull: hex.length === 12, formatted };
   }
 
   function renderFavorites(container, favorites, activeFavoriteId, { isConnected, isConnecting, btSupported }) {

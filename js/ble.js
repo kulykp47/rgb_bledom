@@ -26,6 +26,10 @@
     formatUuidLabel,
     bytesToHex,
     detectProtocolFromServices,
+    formatBytesAsMac,
+    extractMacFromText,
+    extractMacFromSystemId,
+    extractMacFromManufacturerData,
   } = ns.protocols;
 
   /**
@@ -84,6 +88,10 @@
       this.activeCharEntry = null;
 
       this.detectedProfile = null;
+      this.detectedMac = '';
+      this.detectedMacFull = false;
+      this.detectedMacSource = '';
+      this._advAbortController = null;
       this.protocolOverride = 'auto'; // 'auto' | 'triones' | 'elk-bledom'
 
       this.isConnecting = false;
@@ -348,8 +356,20 @@
       }
     }
 
+    _stopAdvertisementSniff() {
+      if (this._advAbortController) {
+        try {
+          this._advAbortController.abort();
+        } catch {
+          // ignore
+        }
+        this._advAbortController = null;
+      }
+    }
+
     disconnect() {
       this._clearPendingWrites();
+      this._stopAdvertisementSniff();
       if (this.device?.gatt?.connected) {
         this._intentionalDisconnect = true;
         this._log('sys', `Отключение от ${this.deviceName}...`);
@@ -360,12 +380,19 @@
       this.activeServiceUuid = null;
       this.activeCharEntry = null;
       this.detectedProfile = null;
+      this.detectedMac = '';
+      this.detectedMacFull = false;
+      this.detectedMacSource = '';
       this._emit('statechange', this.getSnapshot());
     }
 
     async _connectGattAndDiscover() {
       this._intentionalDisconnect = false;
       this._clearPendingWrites();
+      this._stopAdvertisementSniff();
+      this.detectedMac = '';
+      this.detectedMacFull = false;
+      this.detectedMacSource = '';
 
       this.server = await this.device.gatt.connect();
       this._log('sys', `GATT-соединение установлено с «${this.deviceName}»`);
@@ -429,8 +456,164 @@
         );
       }
 
+      // Automatically detect MAC address from BLE name, GATT 0x180A/0x1800, or readable chars
+      await this._detectDeviceMac(tree);
+
       this._emit('connected', this.getSnapshot());
       this._emit('statechange', this.getSnapshot());
+    }
+
+    /**
+     * Multi-source MAC detection:
+     *  1. Full or partial MAC embedded in device.name (e.g. LEDBLE-0A1B2C, AA:BB:CC:DD:EE:FF)
+     *  2. GATT Device Information (0x180A) -> System ID (0x2A23, EUI-64) & Serial Number (0x2A25)
+     *  3. GATT Generic Access (0x1800) -> Device Name (0x2A00) & other small readable characteristics
+     *  4. Background watchAdvertisements() manufacturerData scan if still not a full 6-byte MAC
+     */
+    async _detectDeviceMac(tree) {
+      let best = null; // { mac, isFull, hex, source }
+      let hintSuffixHex = '';
+
+      const consider = (candidate, source) => {
+        if (!candidate || !candidate.mac) return;
+        if (!hintSuffixHex && candidate.hex) {
+          hintSuffixHex = candidate.hex;
+        }
+        if (
+          !best ||
+          (candidate.isFull && !best.isFull) ||
+          (!best.isFull && candidate.hex.length > best.hex.length)
+        ) {
+          best = { ...candidate, source };
+        }
+      };
+
+      // 1. Check advertised BLE name first
+      const fromName = extractMacFromText(this.device?.name || '');
+      consider(fromName, 'имя BLE');
+
+      // 2. Inspect readable GATT characteristics (System ID 0x2A23, Serial 0x2A25, Device Name 0x2A00, etc.)
+      if (!best?.isFull) {
+        const decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('utf-8') : null;
+        const readableChars = [];
+
+        for (const svc of tree) {
+          for (const ch of svc.characteristics) {
+            if (!ch.properties.read || !ch.characteristic) continue;
+            // Prioritize standard Device Info / Generic Access characteristics first
+            let priority = 5;
+            if (ch.shortUuid === '2a23') priority = 1; // System ID (EUI-64 -> MAC)
+            else if (ch.shortUuid === '2a25') priority = 2; // Serial Number
+            else if (ch.shortUuid === '2a00') priority = 3; // GAP Device Name
+            else if (svc.shortUuid === '180a') priority = 4; // Other Device Information fields
+            readableChars.push({ svc, ch, priority });
+          }
+        }
+
+        readableChars.sort((a, b) => a.priority - b.priority);
+
+        for (const { ch } of readableChars) {
+          if (best?.isFull) break;
+          if (!this.isConnected) break;
+          try {
+            const view = await ch.characteristic.readValue();
+            if (!view || view.byteLength === 0) continue;
+            const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+
+            if (ch.shortUuid === '2a23') {
+              const fromSysId = extractMacFromSystemId(bytes, hintSuffixHex);
+              consider(fromSysId, 'GATT System ID (0x2A23)');
+              continue;
+            }
+
+            if (ch.shortUuid === '2a25' && bytes.length === 6) {
+              const allPrintable = Array.from(bytes).every((b) => b >= 0x20 && b <= 0x7e);
+              if (!allPrintable) {
+                const mac = formatBytesAsMac(bytes);
+                const hex = mac.replace(/:/g, '');
+                consider({ mac, isFull: true, hex }, 'GATT Serial Number (0x2A25)');
+                continue;
+              }
+            }
+
+            if (decoder && bytes.length <= 64) {
+              const text = decoder.decode(bytes).replace(/\0/g, '').trim();
+              if (text) {
+                const parsed = extractMacFromText(text);
+                if (parsed) {
+                  consider(parsed, `GATT ${formatUuidLabel(ch.uuid)}`);
+                }
+              }
+            }
+          } catch {
+            // Some controllers reject reads on certain characteristics; ignore safely
+          }
+        }
+      }
+
+      if (best) {
+        this.detectedMac = best.mac;
+        this.detectedMacFull = best.isFull;
+        this.detectedMacSource = best.source;
+        this._log(
+          'sys',
+          best.isFull
+            ? `MAC-адрес определён автоматически: ${best.mac} (${best.source})`
+            : `Определён фрагмент MAC: ${best.mac} (${best.source})`
+        );
+      }
+
+      // 3. Opportunistically listen to BLE advertisements briefly if we don't have a full 6-byte MAC yet
+      if (!this.detectedMacFull) {
+        this._sniffMacFromAdvertisements(this.device, hintSuffixHex);
+      }
+    }
+
+    _sniffMacFromAdvertisements(device, hintSuffixHex) {
+      if (!device || typeof device.watchAdvertisements !== 'function') return;
+      if (typeof AbortController === 'undefined') return;
+
+      this._stopAdvertisementSniff();
+      const ac = new AbortController();
+      this._advAbortController = ac;
+
+      const onAdv = (event) => {
+        let found = extractMacFromManufacturerData(event.manufacturerData, hintSuffixHex);
+        let source = 'BLE Advertisement (Manufacturer Data)';
+
+        if (!found && event.name) {
+          const fromAdvName = extractMacFromText(event.name);
+          if (fromAdvName && (fromAdvName.isFull || fromAdvName.hex.length > this.detectedMac.replace(/:/g, '').length)) {
+            found = fromAdvName;
+            source = 'BLE Advertisement (Name)';
+          }
+        }
+
+        if (found && (!this.detectedMacFull || found.isFull)) {
+          this.detectedMac = found.mac;
+          this.detectedMacFull = found.isFull;
+          this.detectedMacSource = source;
+          this._log('sys', `MAC-адрес получен из эфира: ${found.mac} (${source})`);
+          this._emit('mac-detected', this.getSnapshot());
+          this._emit('statechange', this.getSnapshot());
+          if (found.isFull) {
+            this._stopAdvertisementSniff();
+          }
+        }
+      };
+
+      device.addEventListener('advertisementreceived', onAdv, { signal: ac.signal });
+
+      device.watchAdvertisements({ signal: ac.signal }).catch(() => {
+        // Optional browser feature; ignore if unsupported or requires flag
+      });
+
+      // Automatically stop sniffing after 2.5 seconds
+      setTimeout(() => {
+        if (this._advAbortController === ac) {
+          this._stopAdvertisementSniff();
+        }
+      }, 2500);
     }
 
     selectCharacteristic(serviceUuid, charUuid) {
@@ -629,6 +812,9 @@
         deviceId: this.deviceId,
         bleName: this.bleName,
         deviceName: this.deviceName,
+        detectedMac: this.detectedMac,
+        detectedMacFull: this.detectedMacFull,
+        detectedMacSource: this.detectedMacSource,
         detectedProfile: this.detectedProfile,
         activeProfile: this.activeProfile,
         protocolOverride: this.protocolOverride,
