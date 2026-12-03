@@ -1,0 +1,519 @@
+<!DOCTYPE html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Веб-пульт для управления Bluetooth RGB LED-лентами (LEDBLE, Triones, ELK-BLEDOM, MELK) напрямую из браузера через Web Bluetooth API."
+    />
+    <meta name="theme-color" content="#08090d" />
+    <title>RGB BLEDOM — Web Bluetooth пульт для LED-ленты</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <!-- Dynamic Ambient LED Glow Layer -->
+    <div class="ambient-backdrop" aria-hidden="true"></div>
+
+    <div class="app-shell">
+      <!-- Header -->
+      <header class="app-header glass-panel">
+        <div class="brand-block">
+          <div class="brand-mark" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+              <path
+                d="M12 2.5L17.5 8L12 12L17.5 16L12 21.5V2.5Z"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                d="M6.5 7.5L12 12L6.5 16.5"
+                stroke="currentColor"
+                stroke-width="1.9"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1>RGB BLEDOM</h1>
+            <p class="brand-subtitle">Web Bluetooth LED-контроллер</p>
+          </div>
+        </div>
+
+        <div class="header-status-wrap">
+          <div class="status-pill" data-state="disconnected" role="status" aria-live="polite">
+            <span id="status-dot" class="status-dot" aria-hidden="true"></span>
+            <div class="status-copy">
+              <span id="status-text" class="status-text">Отключено</span>
+              <span id="status-meta" class="status-meta">Выберите контроллер или Демо-режим</span>
+            </div>
+          </div>
+          <span id="header-timer-badge" class="header-timer-badge" hidden>⏱ 00:00</span>
+        </div>
+
+        <div class="header-actions">
+          <button id="btn-connect-quick" type="button" class="btn btn-primary">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M7 7L17 17L12 22V2L17 7L7 17"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <span>Подключить</span>
+          </button>
+
+          <button
+            id="btn-connect-all"
+            type="button"
+            class="btn btn-secondary"
+            title="Показать все ближайшие BLE-устройства без фильтра по имени"
+          >
+            Все BLE
+          </button>
+
+          <button id="btn-disconnect" type="button" class="btn btn-danger" hidden>
+            Отключить
+          </button>
+
+          <label class="demo-switch" for="demo-mode-toggle" title="Виртуальная лента-симулятор для тестирования без реального Bluetooth">
+            <input id="demo-mode-toggle" type="checkbox" />
+            <span class="demo-switch-track" aria-hidden="true">
+              <span class="demo-switch-thumb"></span>
+            </span>
+            <span class="demo-switch-label">Демо-режим</span>
+          </label>
+        </div>
+      </header>
+
+      <!-- Compatibility Warning Banner -->
+      <section id="compat-banner" class="alert-banner alert-warn glass-panel" role="alert" hidden>
+        <div class="alert-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M12 9V13M12 17H12.01M10.29 3.86L1.82 18A2 2 0 0 0 3.53 21H20.47A2 2 0 0 0 22.18 18L13.71 3.86A2 2 0 0 0 10.29 3.86Z"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+        <div class="alert-content">
+          <strong id="compat-title">Web Bluetooth недоступен</strong>
+          <p id="compat-message"></p>
+        </div>
+        <div class="alert-actions">
+          <button id="btn-compat-demo" type="button" class="btn btn-secondary btn-sm">
+            Включить Демо-режим
+          </button>
+        </div>
+      </section>
+
+      <!-- Unexpected Disconnect Quick Reconnect Banner -->
+      <section id="reconnect-banner" class="alert-banner alert-info glass-panel" role="alert" hidden>
+        <div class="alert-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <path
+              d="M21 12A9 9 0 0 0 6 5.3L3 8M3 3V8H8M3 12A9 9 0 0 0 18 18.7L21 16M21 21V16H16"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </div>
+        <div class="alert-content">
+          <strong>Соединение потеряно</strong>
+          <p>
+            Контроллер <span id="reconnect-device-name"></span> отключился. Вы можете быстро
+            восстановить связь без повторного поиска.
+          </p>
+        </div>
+        <div class="alert-actions">
+          <button id="btn-quick-reconnect" type="button" class="btn btn-primary btn-sm">
+            Переподключить
+          </button>
+          <button
+            id="btn-dismiss-reconnect"
+            type="button"
+            class="btn btn-ghost btn-sm"
+            aria-label="Скрыть уведомление"
+          >
+            Скрыть
+          </button>
+        </div>
+      </section>
+
+      <!-- Manual Characteristic Fallback Banner -->
+      <section id="manual-banner" class="alert-banner alert-warn glass-panel" role="alert" hidden>
+        <div class="alert-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.9" />
+            <path d="M12 8V12M12 16H12.01" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="alert-content">
+          <strong>Нестандартный BLE-контроллер</strong>
+          <p>
+            Ни Профиль A (LEDBLE / Triones), ни Профиль B (ELK-BLEDOM) не обнаружены автоматически.
+            Выберите характеристику для записи вручную в панели отладки.
+          </p>
+        </div>
+        <div class="alert-actions">
+          <button id="btn-open-manual-debug" type="button" class="btn btn-secondary btn-sm">
+            Открыть GATT-дерево
+          </button>
+        </div>
+      </section>
+
+      <!-- Virtual LED Strip Preview Bar -->
+      <section class="strip-preview-card glass-panel" aria-label="Визуализация светодиодной ленты">
+        <div class="strip-preview-header">
+          <span class="strip-preview-title">Виртуальная LED-лента</span>
+          <span id="strip-mode-label" class="strip-mode-label">Статический цвет #FF9E2C · Яркость 85%</span>
+        </div>
+        <div class="strip-track">
+          <div id="led-strip-visualizer" class="led-strip-visualizer" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <!-- Main Workspace -->
+      <main class="workspace-grid">
+        <!-- Left Column: Power, Color Wheel, Brightness, Presets -->
+        <section class="panel-card glass-panel light-control-card" aria-labelledby="heading-light">
+          <div class="card-header">
+            <div>
+              <h2 id="heading-light">Управление светом</h2>
+              <p class="card-subtitle">Цвет, яркость и быстрые пресеты</p>
+            </div>
+            <div class="power-control-wrap">
+              <span id="power-state-label" class="power-state-label">Включено</span>
+              <button
+                id="btn-power"
+                type="button"
+                class="power-btn is-on"
+                aria-pressed="true"
+                aria-label="Включить или выключить светодиодную ленту"
+              >
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M12 3V12"
+                    stroke="currentColor"
+                    stroke-width="2.3"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M18.36 6.64A9 9 0 1 1 5.64 6.64"
+                    stroke="currentColor"
+                    stroke-width="2.3"
+                    stroke-linecap="round"
+                  />
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- Color Wheel Stage -->
+          <div class="wheel-stage">
+            <div class="wheel-wrapper">
+              <canvas
+                id="color-wheel-canvas"
+                class="color-wheel-canvas"
+                width="260"
+                height="260"
+                aria-label="Цветовой круг выбора RGB-цвета"
+                role="slider"
+              ></canvas>
+            </div>
+
+            <div class="color-readout-bar">
+              <div class="hex-group">
+                <span id="color-swatch-preview" class="color-swatch-preview" aria-hidden="true"></span>
+                <label class="sr-only" for="hex-input">HEX-код цвета</label>
+                <input
+                  id="hex-input"
+                  type="text"
+                  class="hex-input"
+                  value="#FF9E2C"
+                  maxlength="7"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-label="HEX-код цвета"
+                />
+                <button
+                  id="btn-copy-hex"
+                  type="button"
+                  class="btn-icon"
+                  title="Копировать HEX"
+                  aria-label="Копировать HEX-код"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" stroke="currentColor" stroke-width="2" />
+                    <path
+                      d="M5 15H4A2 2 0 0 1 2 13V4A2 2 0 0 1 4 2H13A2 2 0 0 1 15 4V5"
+                      stroke="currentColor"
+                      stroke-width="2"
+                    />
+                  </svg>
+                </button>
+              </div>
+              <code id="rgb-readout" class="rgb-readout">R 255 · G 158 · B 44</code>
+            </div>
+          </div>
+
+          <!-- Brightness Slider -->
+          <div class="control-block">
+            <div class="control-label-row">
+              <label for="brightness-slider">Яркость</label>
+              <span id="brightness-value" class="control-value">85%</span>
+            </div>
+            <input
+              id="brightness-slider"
+              type="range"
+              class="led-slider"
+              min="1"
+              max="100"
+              value="85"
+            />
+          </div>
+
+          <!-- 8 Quick Presets -->
+          <div class="control-block">
+            <div class="control-label-row">
+              <span>Быстрые пресеты</span>
+              <div class="preset-toolbar">
+                <button id="btn-preset-edit" type="button" class="btn-text">Перезаписать</button>
+                <button
+                  id="btn-preset-reset"
+                  type="button"
+                  class="btn-text btn-text-muted"
+                  title="Вернуть 8 стандартных цветов"
+                >
+                  Сбросить
+                </button>
+              </div>
+            </div>
+            <p id="preset-edit-hint" class="preset-edit-hint" hidden>
+              Нажмите на любой пресет ниже, чтобы сохранить в него текущий выбранный цвет.
+            </p>
+            <div id="presets-grid" class="presets-grid" role="group" aria-label="Быстрые пресеты цветов"></div>
+          </div>
+        </section>
+
+        <!-- Right Column: Dynamic Effects + Calibration & Timer -->
+        <div class="right-column">
+          <!-- Dynamic Effects Card -->
+          <section class="panel-card glass-panel" aria-labelledby="heading-effects">
+            <div class="card-header">
+              <div>
+                <h2 id="heading-effects">Динамические эффекты</h2>
+                <p class="card-subtitle">Встроенные режимы контроллера</p>
+              </div>
+              <button id="btn-return-static" type="button" class="btn btn-secondary btn-sm" hidden>
+                Статический цвет
+              </button>
+            </div>
+
+            <div class="control-block speed-block">
+              <div class="control-label-row">
+                <label for="speed-slider">Скорость эффектов</label>
+                <span id="speed-value" class="control-value">55%</span>
+              </div>
+              <input
+                id="speed-slider"
+                type="range"
+                class="led-slider"
+                min="1"
+                max="100"
+                value="55"
+              />
+            </div>
+
+            <div id="effect-filter-bar" class="filter-pills" role="tablist" aria-label="Фильтр эффектов">
+              <button type="button" class="filter-pill is-active" data-category="all">Все</button>
+              <button type="button" class="filter-pill" data-category="smooth">Перелив</button>
+              <button type="button" class="filter-pill" data-category="pulse">Пульсация</button>
+              <button type="button" class="filter-pill" data-category="strobe">Стробоскоп</button>
+              <button type="button" class="filter-pill" data-category="jump">Смена</button>
+            </div>
+
+            <div id="effects-grid" class="effects-grid"></div>
+          </section>
+
+          <!-- Calibration & Timer Split Grid -->
+          <div class="settings-grid">
+            <!-- Channel Order Calibration -->
+            <section class="panel-card glass-panel" aria-labelledby="heading-calibration">
+              <div class="card-header compact">
+                <div>
+                  <h2 id="heading-calibration">Калибровка RGB</h2>
+                  <p class="card-subtitle">Порядок цветовых каналов ленты</p>
+                </div>
+                <code id="channel-order-current" class="pill-code">RGB</code>
+              </div>
+
+              <div
+                id="channel-order-group"
+                class="channel-grid"
+                role="group"
+                aria-label="Выбор порядка каналов RGB"
+              >
+                <button type="button" class="channel-btn is-active" data-order="RGB" aria-pressed="true">RGB</button>
+                <button type="button" class="channel-btn" data-order="RBG" aria-pressed="false">RBG</button>
+                <button type="button" class="channel-btn" data-order="GRB" aria-pressed="false">GRB</button>
+                <button type="button" class="channel-btn" data-order="GBR" aria-pressed="false">GBR</button>
+                <button type="button" class="channel-btn" data-order="BRG" aria-pressed="false">BRG</button>
+                <button type="button" class="channel-btn" data-order="BGR" aria-pressed="false">BGR</button>
+              </div>
+
+              <p class="helper-note">
+                Если при выборе красного лента светится зелёным или синим — переключите порядок каналов (настройка сохраняется автоматически).
+              </p>
+            </section>
+
+            <!-- Auto-Off Sleep Timer -->
+            <section class="panel-card glass-panel" aria-labelledby="heading-timer">
+              <div class="card-header compact">
+                <div>
+                  <h2 id="heading-timer">Таймер сна</h2>
+                  <p class="card-subtitle">Автоматическое выключение ленты</p>
+                </div>
+              </div>
+
+              <div class="timer-quick-row">
+                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="15">15 мин</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="30">30 мин</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="60">60 мин</button>
+              </div>
+
+              <div class="timer-custom-row">
+                <label class="sr-only" for="timer-custom-minutes">Произвольное время в минутах</label>
+                <input
+                  id="timer-custom-minutes"
+                  type="number"
+                  class="text-input"
+                  min="1"
+                  max="720"
+                  placeholder="Мин (1–720)"
+                  value="45"
+                />
+                <button id="btn-timer-start" type="button" class="btn btn-primary btn-sm">
+                  Запустить
+                </button>
+              </div>
+
+              <div id="timer-active-box" class="timer-active-box" hidden>
+                <div class="timer-countdown-wrap">
+                  <span class="timer-countdown-label">До выключения</span>
+                  <strong id="timer-countdown-text" class="timer-countdown-text">00:00</strong>
+                </div>
+                <button id="btn-timer-cancel" type="button" class="btn btn-ghost btn-sm">
+                  Отменить
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+
+      <!-- Collapsible BLE Debug Console -->
+      <section class="debug-panel glass-panel" aria-labelledby="heading-debug">
+        <button
+          id="debug-toggle-btn"
+          type="button"
+          class="debug-accordion-header"
+          aria-expanded="false"
+          aria-controls="debug-body"
+        >
+          <div class="debug-header-left">
+            <svg class="debug-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M6 9L12 15L18 9"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
+            <h2 id="heading-debug">Консоль отладки BLE (GATT &amp; HEX)</h2>
+          </div>
+          <div class="debug-header-right">
+            <code id="active-target-readout" class="debug-target-chip">Нет активного подключения</code>
+            <span id="debug-packet-badge" class="debug-packet-badge">0 TX</span>
+          </div>
+        </button>
+
+        <div id="debug-body" class="debug-body" hidden>
+          <div class="debug-toolbar">
+            <div class="debug-protocol-picker">
+              <label for="protocol-override-select">Протокол пакетов:</label>
+              <select id="protocol-override-select" class="select-input">
+                <option value="auto">Автоопределение (Auto)</option>
+                <option value="triones">Профиль A — LEDBLE / Triones (0x56 / 0xCC)</option>
+                <option value="elk-bledom">Профиль B — ELK-BLEDOM (0x7E ... 0xEF)</option>
+              </select>
+            </div>
+            <div class="debug-log-actions">
+              <button id="btn-copy-log" type="button" class="btn btn-ghost btn-sm">Копировать лог</button>
+              <button id="btn-clear-log" type="button" class="btn btn-ghost btn-sm">Очистить</button>
+            </div>
+          </div>
+
+          <div class="debug-columns">
+            <!-- GATT Tree -->
+            <div class="debug-box">
+              <div class="debug-box-header">
+                <h3>GATT Services &amp; Characteristics</h3>
+                <span class="debug-box-hint">Нажмите «Выбрать» для смены TX-характеристики</span>
+              </div>
+              <div id="gatt-tree-container" class="gatt-tree-container"></div>
+            </div>
+
+            <!-- Packet Log & Manual HEX Sender -->
+            <div class="debug-box">
+              <div class="debug-box-header">
+                <h3>Лог HEX-пакетов</h3>
+                <span class="debug-box-hint">Троттлинг 70 мс + очередь GATT</span>
+              </div>
+              <div id="debug-log-container" class="debug-log-container" role="log" aria-live="off">
+                <div class="debug-empty">
+                  Лог пуст. Подключите контроллер или активируйте «Демо-режим».
+                </div>
+              </div>
+
+              <form id="manual-hex-form" class="manual-hex-form">
+                <label class="sr-only" for="manual-hex-input">Произвольный HEX-пакет</label>
+                <input
+                  id="manual-hex-input"
+                  type="text"
+                  class="text-input mono-input"
+                  placeholder="Произвольный HEX, напр.: CC 23 33 или 7E 00 04 F0 00 01 FF 00 EF"
+                  spellcheck="false"
+                  autocomplete="off"
+                />
+                <button type="submit" class="btn btn-primary btn-sm">Отправить HEX</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
