@@ -211,6 +211,10 @@
       }
     }
 
+    hasCachedDevice(deviceId) {
+      return Boolean(deviceId && this.deviceCache.has(deviceId));
+    }
+
     /**
      * Connect to a saved favorite strip.
      * 1. Uses session deviceCache if this strip was connected earlier in the session.
@@ -230,15 +234,17 @@
         let targetDevice = null;
 
         if (!forcePicker) {
-          // 1. Check in-memory session cache by deviceId or bleName
-          if (favorite.deviceId && this.deviceCache.has(favorite.deviceId)) {
-            targetDevice = this.deviceCache.get(favorite.deviceId);
+          // 1. Check in-memory session cache strictly by deviceId if bound
+          if (favorite.deviceId) {
+            if (this.deviceCache.has(favorite.deviceId)) {
+              targetDevice = this.deviceCache.get(favorite.deviceId);
+            }
           } else if (favorite.bleName) {
-            for (const dev of this.deviceCache.values()) {
-              if (dev.name && dev.name === favorite.bleName) {
-                targetDevice = dev;
-                break;
-              }
+            const matchingCached = Array.from(this.deviceCache.values()).filter(
+              (dev) => dev.name && dev.name === favorite.bleName
+            );
+            if (matchingCached.length === 1) {
+              targetDevice = matchingCached[0];
             }
           }
 
@@ -246,12 +252,12 @@
           if (!targetDevice && typeof navigator.bluetooth.getDevices === 'function') {
             try {
               const permitted = await navigator.bluetooth.getDevices();
-              targetDevice =
-                permitted.find(
-                  (d) =>
-                    (favorite.deviceId && d.id === favorite.deviceId) ||
-                    (favorite.bleName && d.name === favorite.bleName)
-                ) || null;
+              if (favorite.deviceId) {
+                targetDevice = permitted.find((d) => d.id === favorite.deviceId) || null;
+              } else if (favorite.bleName) {
+                const byName = permitted.filter((d) => d.name === favorite.bleName);
+                if (byName.length === 1) targetDevice = byName[0];
+              }
               if (targetDevice) {
                 this.deviceCache.set(targetDevice.id, targetDevice);
               }

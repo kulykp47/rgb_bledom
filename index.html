@@ -205,6 +205,7 @@
         <form id="favorite-form" class="favorite-form" hidden>
           <div class="favorite-form-header">
             <strong id="favorite-form-title">Добавить ленту в избранное</strong>
+            <code id="fav-device-id-badge" class="pill-code" hidden></code>
           </div>
           <div class="favorite-form-fields">
             <div class="field-group">
@@ -219,13 +220,13 @@
               />
             </div>
             <div class="field-group">
-              <label for="fav-mac-input">MAC-адрес (фиксированный)</label>
+              <label for="fav-mac-input">MAC-адрес (необязательно — для заметки)</label>
               <input
                 id="fav-mac-input"
                 type="text"
                 class="text-input mono-input"
                 maxlength="20"
-                placeholder="BE:FF:10:00:A1:B2"
+                placeholder="Напр.: BE:37:3E:01:43:F8"
                 spellcheck="false"
                 autocomplete="off"
               />
@@ -237,14 +238,14 @@
                 type="text"
                 class="text-input mono-input"
                 maxlength="40"
-                placeholder="LEDBLE-A1B2C3 или ELK-BLEDOM"
+                placeholder="ELK-BLEDOM или LEDBLE-A1B2C3"
                 spellcheck="false"
                 autocomplete="off"
               />
             </div>
           </div>
           <p id="fav-mac-hint" class="helper-note">
-            Фиксированный MAC-адрес подхватывается автоматически (из имени BLE, GATT System ID или рекламы) и привязывается к устройству Web Bluetooth.
+            Каждая лента привязывается по уникальному ID устройства Web Bluetooth автоматически. MAC-адрес можно указать как заметку из окна выбора браузера.
           </p>
           <div class="favorite-form-actions">
             <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>

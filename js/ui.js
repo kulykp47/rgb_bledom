@@ -537,6 +537,14 @@
         ? `<span class="favorite-ble-name">${escapeHtml(metaParts.join(' · '))}</span>`
         : '<span class="favorite-ble-name is-unbound">Привяжется при подключении</span>';
 
+      let idBadgeHtml = '<code class="favorite-mac is-empty">Не привязана</code>';
+      if (fav.mac) {
+        idBadgeHtml = `<code class="favorite-mac">${escapeHtml(fav.mac)}</code>`;
+      } else if (fav.deviceId) {
+        const shortId = fav.deviceId.length > 14 ? `${fav.deviceId.slice(0, 12)}…` : fav.deviceId;
+        idBadgeHtml = `<code class="favorite-mac" title="Уникальный ID Web Bluetooth: ${escapeHtml(fav.deviceId)}">ID: ${escapeHtml(shortId)}</code>`;
+      }
+
       card.innerHTML = `
         <div class="favorite-card-top">
           <div class="favorite-title-wrap">
@@ -546,11 +554,7 @@
           ${isActive ? '<span class="favorite-live-badge">Подключено</span>' : ''}
         </div>
         <div class="favorite-meta">
-          ${
-            fav.mac
-              ? `<code class="favorite-mac">${escapeHtml(fav.mac)}</code>`
-              : '<code class="favorite-mac is-empty">MAC не указан</code>'
-          }
+          ${idBadgeHtml}
           ${metaHtml}
         </div>
         <div class="favorite-actions">
