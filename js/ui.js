@@ -316,16 +316,6 @@
       this.container = container;
       this.diodeCount = diodeCount;
       this.diodes = [];
-      this._rafId = null;
-      this._state = {
-        power: true,
-        rgb: { r: 255, g: 158, b: 44 },
-        brightness: 85,
-        mode: 'static',
-        effect: null,
-        speed: 55,
-      };
-
       this._initDom();
     }
 
@@ -341,89 +331,32 @@
       this.container.appendChild(frag);
     }
 
-    update(nextState) {
-      this._state = { ...this._state, ...nextState };
-
-      const shouldAnimate =
-        this._state.power && this._state.mode === 'effect' && Boolean(this._state.effect);
-
-      if (shouldAnimate) {
-        if (!this._rafId) {
-          this._loop = this._animate.bind(this);
-          this._rafId = requestAnimationFrame(this._loop);
-        }
-      } else {
-        if (this._rafId) {
-          cancelAnimationFrame(this._rafId);
-          this._rafId = null;
-        }
-        this._applyColorToStrip(this._state.rgb, this._state.power ? this._state.brightness / 100 : 0);
-      }
+    update({ power, rgb, brightness }) {
+      this.setOutput(rgb, brightness, power);
     }
 
-    _animate(timestamp) {
-      const { effect, speed, brightness, power, mode } = this._state;
-      if (!power || mode !== 'effect' || !effect) {
-        this._rafId = null;
-        return;
-      }
-
-      const sim = effect.sim;
-      const palette = sim.colors.map((hex) => hexToRgb(hex) || { r: 255, g: 255, b: 255 });
-      const speedFactor = 0.25 + (speed / 100) * 2.4;
-      const t = (timestamp / 1000) * speedFactor;
-      const baseLevel = Math.max(0.12, brightness / 100);
-
-      let color = palette[0];
-      let level = baseLevel;
-
-      if (sim.type === 'fade') {
-        const total = palette.length;
-        const pos = (t * 0.65) % total;
-        const idx = Math.floor(pos);
-        const nextIdx = (idx + 1) % total;
-        const frac = pos - idx;
-        color = lerpRgb(palette[idx], palette[nextIdx], frac);
-      } else if (sim.type === 'jump') {
-        const idx = Math.floor(t * 1.15) % palette.length;
-        color = palette[idx];
-      } else if (sim.type === 'pulse') {
-        const wave = 0.5 - 0.5 * Math.cos(t * Math.PI * 1.3);
-        level = baseLevel * (0.08 + 0.92 * wave);
-        color = palette[0];
-      } else if (sim.type === 'strobe') {
-        const cycle = (t * 2.6) % 1;
-        const isLit = cycle < 0.35;
-        const idx = Math.floor(t * 2.6) % palette.length;
-        color = palette[idx];
-        level = isLit ? baseLevel : 0.03;
-      }
-
-      this._applyColorToStrip(color, level);
-      this._rafId = requestAnimationFrame(this._loop);
-    }
-
-    _applyColorToStrip(rgb, level) {
-      const lit = level > 0.01;
-      const clamped = Math.max(0, Math.min(1, level));
+    setOutput(rgb, brightnessPercent, isOn = true) {
+      const level = isOn ? Math.max(0, Math.min(1, Number(brightnessPercent) / 100)) : 0;
+      const lit = isOn && level > 0.005;
 
       this.container.style.setProperty('--strip-r', String(rgb.r));
       this.container.style.setProperty('--strip-g', String(rgb.g));
       this.container.style.setProperty('--strip-b', String(rgb.b));
-      this.container.style.setProperty('--strip-level', clamped.toFixed(3));
+      this.container.style.setProperty('--strip-level', level.toFixed(3));
       this.container.classList.toggle('is-off', !lit);
 
       const coreColor = lit
-        ? `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${(0.35 + clamped * 0.65).toFixed(2)})`
+        ? `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${(0.22 + level * 0.78).toFixed(2)})`
         : 'rgba(255,255,255,0.06)';
       const glowColor = lit
-        ? `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${(clamped * 0.72).toFixed(2)})`
+        ? `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${(level * 0.76).toFixed(2)})`
         : 'transparent';
+      const glowRadius = Math.round(5 + level * 16);
 
       for (let i = 0; i < this.diodes.length; i++) {
         const d = this.diodes[i];
         d.style.backgroundColor = coreColor;
-        d.style.boxShadow = lit ? `0 0 ${Math.round(8 + clamped * 14)}px ${glowColor}` : 'none';
+        d.style.boxShadow = lit ? `0 0 ${glowRadius}px ${glowColor}` : 'none';
       }
     }
   }
@@ -458,43 +391,6 @@
 
       frag.appendChild(btn);
     });
-
-    container.appendChild(frag);
-  }
-
-  const CATEGORY_LABELS = {
-    smooth: 'Перелив',
-    pulse: 'Пульсация',
-    strobe: 'Стробоскоп',
-    jump: 'Смена',
-  };
-
-  function renderEffects(container, effects, activeEffectId, isEffectMode) {
-    container.innerHTML = '';
-    const frag = document.createDocumentFragment();
-
-    for (const fx of effects) {
-      const isActive = isEffectMode && activeEffectId === fx.id;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `effect-card${isActive ? ' is-active' : ''}`;
-      btn.dataset.effectId = fx.id;
-
-      const dots = fx.sim.colors
-        .slice(0, 4)
-        .map((c) => `<span class="effect-dot" style="background:${c}"></span>`)
-        .join('');
-
-      btn.innerHTML = `
-        <div class="effect-card-top">
-          <span class="effect-dots" aria-hidden="true">${dots}</span>
-          <span class="effect-tag">${CATEGORY_LABELS[fx.category] || fx.category}</span>
-        </div>
-        <span class="effect-name">${escapeHtml(fx.name)}</span>
-      `;
-
-      frag.appendChild(btn);
-    }
 
     container.appendChild(frag);
   }
@@ -660,10 +556,10 @@
     hexToRgb,
     hsvToRgb,
     rgbToHsv,
+    lerpRgb,
     ColorWheel,
     LedStripVisualizer,
     renderPresets,
-    renderEffects,
     renderGattTree,
     appendLogEntry,
     showToast,

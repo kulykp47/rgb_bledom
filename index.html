@@ -301,22 +301,142 @@
 
         <!-- Right Column: Dynamic Effects + Calibration & Timer -->
         <div class="right-column">
-          <!-- Dynamic Effects Card -->
-          <section class="panel-card glass-panel" aria-labelledby="heading-effects">
+          <!-- Dynamic Effects Card (Two-Color Ping-Pong Loop) -->
+          <section class="panel-card glass-panel dual-effect-panel" aria-labelledby="heading-effects">
             <div class="card-header">
               <div>
                 <h2 id="heading-effects">Динамические эффекты</h2>
-                <p class="card-subtitle">Встроенные режимы контроллера</p>
+                <p class="card-subtitle">Плавный цикл Цвет 1 ⇄ Цвет 2 с переходом яркости</p>
               </div>
-              <button id="btn-return-static" type="button" class="btn btn-secondary btn-sm" hidden>
-                Статический цвет
-              </button>
+              <div class="dual-header-actions">
+                <button
+                  id="btn-effect-swap"
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  title="Поменять первый и второй цвет местами"
+                  aria-label="Поменять цвета местами"
+                >
+                  ⇄
+                </button>
+                <button id="btn-effect-toggle" type="button" class="btn btn-primary btn-sm">
+                  Запустить
+                </button>
+              </div>
             </div>
 
+            <!-- Live Ping-Pong Transition Preview -->
+            <div class="dual-preview-box">
+              <div class="dual-preview-meta">
+                <span id="effect-direction-label" class="dual-preview-dir">Остановлен</span>
+                <code id="effect-live-readout" class="dual-preview-code">#FF6A00 (100%) ⇄ #00C8FF (35%)</code>
+              </div>
+              <div id="effect-gradient-track" class="dual-gradient-track" aria-hidden="true">
+                <span id="effect-playhead" class="dual-playhead"></span>
+              </div>
+            </div>
+
+            <!-- Two Color & Brightness Slots -->
+            <div class="dual-colors-grid">
+              <!-- Color 1 -->
+              <div id="effect-slot-1" class="dual-color-card">
+                <div class="dual-slot-header">
+                  <span class="dual-slot-title">Цвет 1</span>
+                  <button
+                    id="btn-effect-pick-1"
+                    type="button"
+                    class="btn-text"
+                    title="Взять текущий цвет и яркость с цветового круга"
+                  >
+                    С круга
+                  </button>
+                </div>
+
+                <div class="dual-color-picker-row">
+                  <label class="dual-swatch-picker" for="effect-color1-picker" title="Выбрать первый цвет">
+                    <input id="effect-color1-picker" type="color" value="#ff6a00" />
+                    <span id="effect-color1-swatch" class="dual-swatch-fill"></span>
+                  </label>
+                  <label class="sr-only" for="effect-color1-hex">HEX первого цвета</label>
+                  <input
+                    id="effect-color1-hex"
+                    type="text"
+                    class="text-input mono-input dual-hex-input"
+                    value="#FF6A00"
+                    maxlength="7"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="control-block dual-bright-block">
+                  <div class="control-label-row">
+                    <label for="effect-brightness1-slider">Яркость 1</label>
+                    <span id="effect-brightness1-value" class="control-value">100%</span>
+                  </div>
+                  <input
+                    id="effect-brightness1-slider"
+                    type="range"
+                    class="led-slider slot-slider"
+                    min="1"
+                    max="100"
+                    value="100"
+                  />
+                </div>
+              </div>
+
+              <!-- Color 2 -->
+              <div id="effect-slot-2" class="dual-color-card">
+                <div class="dual-slot-header">
+                  <span class="dual-slot-title">Цвет 2</span>
+                  <button
+                    id="btn-effect-pick-2"
+                    type="button"
+                    class="btn-text"
+                    title="Взять текущий цвет и яркость с цветового круга"
+                  >
+                    С круга
+                  </button>
+                </div>
+
+                <div class="dual-color-picker-row">
+                  <label class="dual-swatch-picker" for="effect-color2-picker" title="Выбрать второй цвет">
+                    <input id="effect-color2-picker" type="color" value="#00c8ff" />
+                    <span id="effect-color2-swatch" class="dual-swatch-fill"></span>
+                  </label>
+                  <label class="sr-only" for="effect-color2-hex">HEX второго цвета</label>
+                  <input
+                    id="effect-color2-hex"
+                    type="text"
+                    class="text-input mono-input dual-hex-input"
+                    value="#00C8FF"
+                    maxlength="7"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="control-block dual-bright-block">
+                  <div class="control-label-row">
+                    <label for="effect-brightness2-slider">Яркость 2</label>
+                    <span id="effect-brightness2-value" class="control-value">35%</span>
+                  </div>
+                  <input
+                    id="effect-brightness2-slider"
+                    type="range"
+                    class="led-slider slot-slider"
+                    min="1"
+                    max="100"
+                    value="35"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- Transition Speed Slider -->
             <div class="control-block speed-block">
               <div class="control-label-row">
-                <label for="speed-slider">Скорость эффектов</label>
-                <span id="speed-value" class="control-value">55%</span>
+                <label for="speed-slider">Скорость перехода</label>
+                <span id="speed-value" class="control-value">55% · 4.0 сек</span>
               </div>
               <input
                 id="speed-slider"
@@ -327,16 +447,6 @@
                 value="55"
               />
             </div>
-
-            <div id="effect-filter-bar" class="filter-pills" role="tablist" aria-label="Фильтр эффектов">
-              <button type="button" class="filter-pill is-active" data-category="all">Все</button>
-              <button type="button" class="filter-pill" data-category="smooth">Перелив</button>
-              <button type="button" class="filter-pill" data-category="pulse">Пульсация</button>
-              <button type="button" class="filter-pill" data-category="strobe">Стробоскоп</button>
-              <button type="button" class="filter-pill" data-category="jump">Смена</button>
-            </div>
-
-            <div id="effects-grid" class="effects-grid"></div>
           </section>
 
           <!-- Calibration & Timer Split Grid -->

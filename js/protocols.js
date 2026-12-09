@@ -285,6 +285,20 @@
     return new Uint8Array([0x56, c1, c2, c3, 0x00, 0xf0, 0xaa]);
   }
 
+  /**
+   * Build an atomic brightness-scaled RGB packet for smooth dynamic transitions.
+   * Pre-multiplies brightness into RGB for BOTH Profile A (Triones) and Profile B (ELK-BLEDOM)
+   * so color and brightness change simultaneously in a single BLE write with zero flicker.
+   */
+  function buildScaledColorPacket(profile, r, g, b, brightness = 100, channelOrder = 'RGB') {
+    const [sr, sg, sb] = scaleRgbByBrightness(r, g, b, brightness);
+    const [c1, c2, c3] = reorderRgb(sr, sg, sb, channelOrder);
+    if (profile === PROFILES.ELK_BLEDOM) {
+      return new Uint8Array([0x7e, 0x00, 0x05, 0x03, c1, c2, c3, 0x00, 0xef]);
+    }
+    return new Uint8Array([0x56, c1, c2, c3, 0x00, 0xf0, 0xaa]);
+  }
+
   function buildBrightnessPacket(profile, brightness, currentRgb, channelOrder = 'RGB') {
     const val = clampInt(brightness, 0, 100);
     if (profile === PROFILES.ELK_BLEDOM) {
@@ -432,6 +446,7 @@
     mapSpeedToTrionesByte,
     buildPowerPacket,
     buildColorPacket,
+    buildScaledColorPacket,
     buildBrightnessPacket,
     buildEffectPackets,
     buildSpeedPacket,

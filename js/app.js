@@ -3,7 +3,8 @@
  * Works directly via file:// (<script defer>) and over HTTP/HTTPS.
  *
  * Coordinates state, localStorage persistence, BLE controller, ColorWheel,
- * Virtual LED Strip, Presets, Effects, Calibration, Sleep Timer & Debug Console.
+ * LED Strip indicator, Presets, Two-Color Ping-Pong Dynamic Effect (with per-color
+ * brightness interpolation), Calibration, Sleep Timer & Debug Console.
  */
 ((root) => {
   'use strict';
@@ -11,14 +12,14 @@
   const ns = (root.RgbBledom = root.RgbBledom || {});
   const {
     CHANNEL_ORDERS,
-    EFFECTS,
+    PROFILES,
     buildPowerPacket,
     buildColorPacket,
+    buildScaledColorPacket,
     buildBrightnessPacket,
-    buildEffectPackets,
-    buildSpeedPacket,
     parseHexString,
     formatUuidLabel,
+    scaleRgbByBrightness,
   } = ns.protocols;
 
   const { BleLedController, checkWebBluetoothSupport } = ns.ble;
@@ -29,8 +30,8 @@
     LedStripVisualizer,
     rgbToHex,
     hexToRgb,
+    lerpRgb,
     renderPresets,
-    renderEffects,
     renderGattTree,
     appendLogEntry,
     showToast,
@@ -38,10 +39,23 @@
   } = ns.ui;
 
   const STORAGE_KEY = 'rgb_bledom_settings_v1';
+  const EFFECT_BLE_INTERVAL_MS = 80; // ~12.5 FPS atomic BLE updates (smooth & buffer-safe)
 
   /* ------------------------------------------------------------------------ */
   /* State & Persistence                                                      */
   /* ------------------------------------------------------------------------ */
+
+  function sanitizeEffectSlot(raw, fallback) {
+    if (!raw || typeof raw !== 'object') return { ...fallback };
+    return {
+      r: Number.isFinite(raw.r) ? Math.max(0, Math.min(255, Math.round(raw.r))) : fallback.r,
+      g: Number.isFinite(raw.g) ? Math.max(0, Math.min(255, Math.round(raw.g))) : fallback.g,
+      b: Number.isFinite(raw.b) ? Math.max(0, Math.min(255, Math.round(raw.b))) : fallback.b,
+      brightness: Number.isFinite(raw.brightness)
+        ? Math.max(1, Math.min(100, Math.round(raw.brightness)))
+        : fallback.brightness,
+    };
+  }
 
   function loadSavedState() {
     const fallback = {
@@ -49,7 +63,8 @@
       brightness: 85,
       speed: 55,
       channelOrder: 'RGB',
-      effectId: EFFECTS[0].id,
+      effectColor1: { r: 255, g: 106, b: 0, brightness: 100 },
+      effectColor2: { r: 0, g: 200, b: 255, brightness: 35 },
       presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
       debugOpen: false,
     };
@@ -93,13 +108,47 @@
         channelOrder: CHANNEL_ORDERS.includes(parsed.channelOrder)
           ? parsed.channelOrder
           : fallback.channelOrder,
-        effectId: EFFECTS.some((e) => e.id === parsed.effectId) ? parsed.effectId : fallback.effectId,
+        effectColor1: sanitizeEffectSlot(parsed.effectColor1, fallback.effectColor1),
+        effectColor2: sanitizeEffectSlot(parsed.effectColor2, fallback.effectColor2),
         presets,
         debugOpen: Boolean(parsed.debugOpen),
       };
     } catch {
       return fallback;
     }
+  }
+
+  /**
+   * Map speed slider (1..100%) smoothly to full ping-pong cycle duration (A -> B -> A):
+   *  - 1%   -> 18.0 s (very slow breathing)
+   *  - 55%  -> ~3.5 s
+   *  - 100% -> 0.9 s (fast cycling)
+   */
+  function getCycleDurationMs(speedPercent) {
+    const pct = Math.max(1, Math.min(100, Number(speedPercent) || 55));
+    return Math.round(18000 * Math.pow(900 / 18000, (pct - 1) / 99));
+  }
+
+  /**
+   * Evaluate ping-pong transition at phase in [0, 1):
+   *  - phase = 0.0 -> Color 1 (u = 0)
+   *  - phase = 0.5 -> Color 2 (u = 1)
+   *  - phase = 1.0 -> Color 1 (u = 0)
+   */
+  function sampleDualTransition(color1, color2, phase) {
+    const wrapped = ((phase % 1) + 1) % 1;
+    const u = 0.5 - 0.5 * Math.cos(wrapped * Math.PI * 2);
+    const rgb = lerpRgb(color1, color2, u);
+    const brightness = Math.max(
+      1,
+      Math.min(100, Math.round(color1.brightness + (color2.brightness - color1.brightness) * u))
+    );
+    return {
+      u,
+      rgb,
+      brightness,
+      direction: wrapped < 0.5 ? 'Цвет 1 → Цвет 2' : 'Цвет 2 → Цвет 1',
+    };
   }
 
   function bootstrap() {
@@ -110,9 +159,9 @@
       rgb: persisted.rgb,
       brightness: persisted.brightness,
       mode: 'static', // 'static' | 'effect'
-      effectId: persisted.effectId,
-      effectCategory: 'all',
       speed: persisted.speed,
+      effectColor1: persisted.effectColor1,
+      effectColor2: persisted.effectColor2,
       channelOrder: persisted.channelOrder,
       presets: persisted.presets,
       presetEditMode: false,
@@ -120,6 +169,16 @@
       packetCount: 0,
       timerEndMs: null,
       timerIntervalId: null,
+    };
+
+    // Runtime state for the two-color ping-pong loop
+    const dualLoop = {
+      rafId: null,
+      bgIntervalId: null,
+      phase: 0,
+      lastFrameTs: 0,
+      lastBleSentTs: 0,
+      lastBleKey: '',
     };
 
     function saveState() {
@@ -131,7 +190,8 @@
             brightness: state.brightness,
             speed: state.speed,
             channelOrder: state.channelOrder,
-            effectId: state.effectId,
+            effectColor1: state.effectColor1,
+            effectColor2: state.effectColor2,
             presets: state.presets,
             debugOpen: state.debugOpen,
           })
@@ -180,11 +240,28 @@
       btnPresetReset: $('btn-preset-reset'),
       presetEditHint: $('preset-edit-hint'),
 
-      effectFilterBar: $('effect-filter-bar'),
-      effectsGrid: $('effects-grid'),
+      // Two-color dynamic effects
+      dualEffectPanel: document.querySelector('.dual-effect-panel'),
+      btnEffectToggle: $('btn-effect-toggle'),
+      btnEffectSwap: $('btn-effect-swap'),
+      effectDirectionLabel: $('effect-direction-label'),
+      effectLiveReadout: $('effect-live-readout'),
+      effectGradientTrack: $('effect-gradient-track'),
+      effectPlayhead: $('effect-playhead'),
+      effectSlot1: $('effect-slot-1'),
+      effectSlot2: $('effect-slot-2'),
+      btnEffectPick1: $('btn-effect-pick-1'),
+      btnEffectPick2: $('btn-effect-pick-2'),
+      effectColor1Picker: $('effect-color1-picker'),
+      effectColor2Picker: $('effect-color2-picker'),
+      effectColor1Hex: $('effect-color1-hex'),
+      effectColor2Hex: $('effect-color2-hex'),
+      effectBrightness1Slider: $('effect-brightness1-slider'),
+      effectBrightness2Slider: $('effect-brightness2-slider'),
+      effectBrightness1Value: $('effect-brightness1-value'),
+      effectBrightness2Value: $('effect-brightness2-value'),
       speedSlider: $('speed-slider'),
       speedValue: $('speed-value'),
-      btnReturnStatic: $('btn-return-static'),
 
       channelOrderGroup: $('channel-order-group'),
       channelOrderCurrent: $('channel-order-current'),
@@ -215,18 +292,28 @@
     const stripVisualizer = new LedStripVisualizer(els.stripContainer, 24);
     let colorWheel = null;
 
-    function updateDynamicTheme() {
-      const docRoot = document.documentElement;
-      const { r, g, b } = state.rgb;
-      const hex = rgbToHex(r, g, b);
-      const brightRatio = state.power ? Math.max(0.15, state.brightness / 100) : 0;
+    /* ---------------------------------------------------------------------- */
+    /* Dynamic Accent & Static Controls Sync                                  */
+    /* ---------------------------------------------------------------------- */
 
-      docRoot.style.setProperty('--led-r', String(r));
-      docRoot.style.setProperty('--led-g', String(g));
-      docRoot.style.setProperty('--led-b', String(b));
+    function applyAmbientOutput(rgb, brightnessPercent, isOn) {
+      const docRoot = document.documentElement;
+      const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+      const brightRatio = isOn ? Math.max(0.15, brightnessPercent / 100) : 0;
+
+      docRoot.style.setProperty('--led-r', String(rgb.r));
+      docRoot.style.setProperty('--led-g', String(rgb.g));
+      docRoot.style.setProperty('--led-b', String(rgb.b));
       docRoot.style.setProperty('--led-hex', hex);
       docRoot.style.setProperty('--led-brightness', brightRatio.toFixed(3));
-      docRoot.style.setProperty('--led-active', state.power ? '1' : '0');
+      docRoot.style.setProperty('--led-active', isOn ? '1' : '0');
+
+      stripVisualizer.setOutput(rgb, brightnessPercent, isOn);
+    }
+
+    function updateDynamicTheme() {
+      const { r, g, b } = state.rgb;
+      const hex = rgbToHex(r, g, b);
 
       els.btnPower.classList.toggle('is-on', state.power);
       els.btnPower.setAttribute('aria-pressed', String(state.power));
@@ -242,29 +329,67 @@
       els.brightnessSlider.style.setProperty('--slider-pct', `${state.brightness}%`);
       els.brightnessValue.textContent = `${state.brightness}%`;
 
+      if (state.mode !== 'effect' || !state.power) {
+        applyAmbientOutput(state.rgb, state.brightness, state.power);
+        if (!state.power) {
+          els.stripModeLabel.textContent = 'Лента выключена';
+        } else {
+          els.stripModeLabel.textContent = `Статический цвет ${hex} · Яркость ${state.brightness}%`;
+        }
+      }
+    }
+
+    function refreshDualEffectControls() {
+      const c1 = state.effectColor1;
+      const c2 = state.effectColor2;
+      const hex1 = rgbToHex(c1.r, c1.g, c1.b);
+      const hex2 = rgbToHex(c2.r, c2.g, c2.b);
+      const isRunning = state.mode === 'effect' && state.power;
+
+      // Panel running state & toggle button
+      els.dualEffectPanel?.classList.toggle('is-running', isRunning);
+      els.btnEffectToggle.textContent = isRunning ? 'Остановить' : 'Запустить';
+      els.btnEffectToggle.classList.toggle('btn-danger', isRunning);
+      els.btnEffectToggle.classList.toggle('btn-primary', !isRunning);
+
+      // Slot 1 styling & inputs
+      els.effectSlot1.style.setProperty('--slot-rgb', `${c1.r}, ${c1.g}, ${c1.b}`);
+      els.effectSlot1.style.setProperty('--slot-bright', (c1.brightness / 100).toFixed(2));
+      els.effectColor1Picker.value = hex1.toLowerCase();
+      if (document.activeElement !== els.effectColor1Hex) {
+        els.effectColor1Hex.value = hex1;
+      }
+      els.effectBrightness1Slider.value = String(c1.brightness);
+      els.effectBrightness1Slider.style.setProperty('--slider-pct', `${c1.brightness}%`);
+      els.effectBrightness1Value.textContent = `${c1.brightness}%`;
+
+      // Slot 2 styling & inputs
+      els.effectSlot2.style.setProperty('--slot-rgb', `${c2.r}, ${c2.g}, ${c2.b}`);
+      els.effectSlot2.style.setProperty('--slot-bright', (c2.brightness / 100).toFixed(2));
+      els.effectColor2Picker.value = hex2.toLowerCase();
+      if (document.activeElement !== els.effectColor2Hex) {
+        els.effectColor2Hex.value = hex2;
+      }
+      els.effectBrightness2Slider.value = String(c2.brightness);
+      els.effectBrightness2Slider.style.setProperty('--slider-pct', `${c2.brightness}%`);
+      els.effectBrightness2Value.textContent = `${c2.brightness}%`;
+
+      // Gradient track reflects both chosen colors AND their relative brightness
+      const [s1r, s1g, s1b] = scaleRgbByBrightness(c1.r, c1.g, c1.b, Math.max(15, c1.brightness));
+      const [s2r, s2g, s2b] = scaleRgbByBrightness(c2.r, c2.g, c2.b, Math.max(15, c2.brightness));
+      els.effectGradientTrack.style.background = `linear-gradient(90deg, rgb(${s1r}, ${s1g}, ${s1b}) 0%, rgb(${s2r}, ${s2g}, ${s2b}) 100%)`;
+
+      // Speed slider + readable cycle time
+      const cycleSec = (getCycleDurationMs(state.speed) / 1000).toFixed(1);
       els.speedSlider.value = String(state.speed);
       els.speedSlider.style.setProperty('--slider-pct', `${state.speed}%`);
-      els.speedValue.textContent = `${state.speed}%`;
+      els.speedValue.textContent = `${state.speed}% · ${cycleSec} сек`;
 
-      const activeEffect = EFFECTS.find((e) => e.id === state.effectId) || null;
-      if (!state.power) {
-        els.stripModeLabel.textContent = 'Лента выключена';
-      } else if (state.mode === 'effect' && activeEffect) {
-        els.stripModeLabel.textContent = `Эффект: ${activeEffect.name} · Скорость ${state.speed}%`;
-      } else {
-        els.stripModeLabel.textContent = `Статический цвет ${hex} · Яркость ${state.brightness}%`;
+      if (!isRunning) {
+        els.effectDirectionLabel.textContent =
+          state.mode === 'effect' && !state.power ? 'Пауза (питание выкл)' : 'Остановлен';
+        els.effectLiveReadout.textContent = `${hex1} (${c1.brightness}%) ⇄ ${hex2} (${c2.brightness}%)`;
       }
-
-      els.btnReturnStatic.hidden = state.mode !== 'effect';
-
-      stripVisualizer.update({
-        power: state.power,
-        rgb: state.rgb,
-        brightness: state.brightness,
-        mode: state.mode,
-        effect: activeEffect,
-        speed: state.speed,
-      });
     }
 
     function refreshPresetsUI() {
@@ -275,18 +400,6 @@
       els.presetEditHint.hidden = !state.presetEditMode;
     }
 
-    function refreshEffectsUI() {
-      const filtered =
-        state.effectCategory === 'all'
-          ? EFFECTS
-          : EFFECTS.filter((fx) => fx.category === state.effectCategory);
-      renderEffects(els.effectsGrid, filtered, state.effectId, state.mode === 'effect');
-
-      els.effectFilterBar.querySelectorAll('[data-category]').forEach((btn) => {
-        btn.classList.toggle('is-active', btn.dataset.category === state.effectCategory);
-      });
-    }
-
     function refreshChannelOrderUI() {
       els.channelOrderCurrent.textContent = state.channelOrder;
       els.channelOrderGroup.querySelectorAll('[data-order]').forEach((btn) => {
@@ -295,6 +408,10 @@
         btn.setAttribute('aria-pressed', String(active));
       });
     }
+
+    /* ---------------------------------------------------------------------- */
+    /* BLE Command Dispatchers                                                */
+    /* ---------------------------------------------------------------------- */
 
     function sendCurrentColor({ throttled = false } = {}) {
       if (!ble.isConnected) return;
@@ -335,27 +452,151 @@
         .catch(() => {});
     }
 
-    function sendEffect(effectId) {
+    function prepareBleForDualEffect() {
       if (!ble.isConnected) return;
-      const packets = buildEffectPackets(ble.activeProfile, effectId, state.speed);
-      const fx = EFFECTS.find((e) => e.id === effectId);
-      const name = fx ? fx.id.toUpperCase() : 'EFFECT';
-      packets.forEach((pkt, idx) => {
-        const label = idx === 0 ? `MODE ${name}` : `SPEED ${state.speed}%`;
-        ble.sendImmediate(pkt, label, { cancelPending: idx === 0 }).catch(() => {});
-      });
-    }
-
-    function sendSpeed({ throttled = false } = {}) {
-      if (!ble.isConnected || state.mode !== 'effect') return;
-      const packet = buildSpeedPacket(ble.activeProfile, state.effectId, state.speed);
-      const label = `SPEED ${state.speed}%`;
-      if (throttled) {
-        ble.sendThrottled(packet, label);
-      } else {
-        ble.sendImmediate(packet, label, { cancelPending: true }).catch(() => {});
+      // On ELK-BLEDOM, set hardware brightness to 100% once so atomic brightness-scaled
+      // RGB frames achieve full dynamic range without desync flicker.
+      if (ble.activeProfile === PROFILES.ELK_BLEDOM) {
+        const fullBright = buildBrightnessPacket(
+          PROFILES.ELK_BLEDOM,
+          100,
+          state.effectColor1,
+          state.channelOrder
+        );
+        ble.sendImmediate(fullBright, 'EFFECT BRIGHTNESS 100%', { cancelPending: true }).catch(() => {});
       }
     }
+
+    /* ---------------------------------------------------------------------- */
+    /* Two-Color Ping-Pong Animation Engine                                   */
+    /* ---------------------------------------------------------------------- */
+
+    function stepDualEffect(now) {
+      if (state.mode !== 'effect' || !state.power) {
+        stopDualLoopTimers();
+        return;
+      }
+
+      if (!dualLoop.lastFrameTs) {
+        dualLoop.lastFrameTs = now;
+      }
+      const dt = Math.min(250, Math.max(0, now - dualLoop.lastFrameTs));
+      dualLoop.lastFrameTs = now;
+
+      const cycleMs = getCycleDurationMs(state.speed);
+      dualLoop.phase = (dualLoop.phase + dt / cycleMs) % 1;
+
+      const sample = sampleDualTransition(state.effectColor1, state.effectColor2, dualLoop.phase);
+      const liveHex = rgbToHex(sample.rgb.r, sample.rgb.g, sample.rgb.b);
+      const hex1 = rgbToHex(state.effectColor1.r, state.effectColor1.g, state.effectColor1.b);
+      const hex2 = rgbToHex(state.effectColor2.r, state.effectColor2.g, state.effectColor2.b);
+
+      // Update live UI visuals (60fps when visible)
+      applyAmbientOutput(sample.rgb, sample.brightness, true);
+      els.effectPlayhead.style.setProperty('--playhead-pct', `${(sample.u * 100).toFixed(2)}%`);
+      els.effectPlayhead.style.setProperty('--playhead-color', liveHex);
+      els.effectDirectionLabel.textContent = sample.direction;
+      els.effectLiveReadout.textContent = `${liveHex} · Яркость ${sample.brightness}%`;
+      els.stripModeLabel.textContent = `Цикл ${hex1} (${state.effectColor1.brightness}%) ⇄ ${hex2} (${state.effectColor2.brightness}%) · ${liveHex} (${sample.brightness}%)`;
+
+      // Transmit atomic brightness-scaled RGB packet to BLE strip on steady cadence
+      if (ble.isConnected && now - dualLoop.lastBleSentTs >= EFFECT_BLE_INTERVAL_MS) {
+        const [sr, sg, sb] = scaleRgbByBrightness(
+          sample.rgb.r,
+          sample.rgb.g,
+          sample.rgb.b,
+          sample.brightness
+        );
+        const key = `${sr},${sg},${sb},${state.channelOrder},${ble.activeProfile}`;
+        if (key !== dualLoop.lastBleKey) {
+          dualLoop.lastBleKey = key;
+          dualLoop.lastBleSentTs = now;
+          const pkt = buildScaledColorPacket(
+            ble.activeProfile,
+            sample.rgb.r,
+            sample.rgb.g,
+            sample.rgb.b,
+            sample.brightness,
+            state.channelOrder
+          );
+          ble.sendThrottled(pkt, `LOOP ${liveHex} (${sample.brightness}%)`);
+        }
+      }
+    }
+
+    function stopDualLoopTimers() {
+      if (dualLoop.rafId !== null) {
+        cancelAnimationFrame(dualLoop.rafId);
+        dualLoop.rafId = null;
+      }
+      if (dualLoop.bgIntervalId !== null) {
+        clearInterval(dualLoop.bgIntervalId);
+        dualLoop.bgIntervalId = null;
+      }
+      dualLoop.lastFrameTs = 0;
+    }
+
+    function startDualLoopTimers() {
+      stopDualLoopTimers();
+      dualLoop.lastFrameTs = performance.now();
+      dualLoop.lastBleSentTs = 0;
+      dualLoop.lastBleKey = '';
+
+      const onRaf = (ts) => {
+        if (state.mode !== 'effect' || !state.power) {
+          dualLoop.rafId = null;
+          return;
+        }
+        stepDualEffect(ts);
+        dualLoop.rafId = requestAnimationFrame(onRaf);
+      };
+      dualLoop.rafId = requestAnimationFrame(onRaf);
+
+      // Keep BLE transitions running smoothly even if the browser tab goes into background
+      dualLoop.bgIntervalId = setInterval(() => {
+        if (document.hidden && state.mode === 'effect' && state.power) {
+          stepDualEffect(performance.now());
+        }
+      }, 100);
+    }
+
+    function startDualEffect({ resetPhase = true } = {}) {
+      const wasOff = !state.power;
+      state.mode = 'effect';
+      state.power = true;
+      if (resetPhase) {
+        dualLoop.phase = 0;
+      }
+
+      if (wasOff) {
+        sendPower(true);
+      }
+      prepareBleForDualEffect();
+
+      updateDynamicTheme();
+      refreshDualEffectControls();
+      startDualLoopTimers();
+    }
+
+    function stopDualEffect({ restoreStatic = true } = {}) {
+      const wasRunning = state.mode === 'effect';
+      state.mode = 'static';
+      stopDualLoopTimers();
+
+      updateDynamicTheme();
+      refreshDualEffectControls();
+
+      if (wasRunning && restoreStatic && state.power && ble.isConnected) {
+        if (ble.activeProfile === PROFILES.ELK_BLEDOM) {
+          sendCurrentBrightness({ throttled: false });
+        }
+        sendCurrentColor({ throttled: false });
+      }
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* BLE UI Synchronization                                                 */
+    /* ---------------------------------------------------------------------- */
 
     function updateBleUI(snap) {
       const statusPill = els.statusDot.closest('.status-pill');
@@ -411,6 +652,10 @@
       });
     }
 
+    /* ---------------------------------------------------------------------- */
+    /* Sleep Timer                                                            */
+    /* ---------------------------------------------------------------------- */
+
     function updateTimerDisplay() {
       if (!state.timerEndMs) {
         els.timerActiveBox.hidden = true;
@@ -454,8 +699,10 @@
         if (remainingSec <= 0) {
           cancelSleepTimer({ silent: true });
           state.power = false;
+          stopDualLoopTimers();
           sendPower(false, 'TIMER');
           updateDynamicTheme();
+          refreshDualEffectControls();
           showToast(els.toastContainer, 'Таймер истёк — светодиодная лента выключена', 'info', 5000);
           return;
         }
@@ -465,6 +712,10 @@
       showToast(els.toastContainer, `Таймер автовыключения установлен на ${mins} мин`, 'success');
     }
 
+    /* ---------------------------------------------------------------------- */
+    /* Debug Console Accordion                                                */
+    /* ---------------------------------------------------------------------- */
+
     function setDebugOpen(isOpen) {
       state.debugOpen = Boolean(isOpen);
       els.debugBody.hidden = !state.debugOpen;
@@ -473,11 +724,85 @@
       saveState();
     }
 
+    /* ---------------------------------------------------------------------- */
+    /* Event Wiring                                                           */
+    /* ---------------------------------------------------------------------- */
+
+    function bindDualSlotEvents(slotKey, pickerEl, hexEl, brightSliderEl, pickFromWheelBtn) {
+      pickerEl.addEventListener('input', () => {
+        const parsed = hexToRgb(pickerEl.value);
+        if (!parsed) return;
+        state[slotKey] = { ...state[slotKey], ...parsed };
+        dualLoop.lastBleKey = '';
+        refreshDualEffectControls();
+      });
+
+      pickerEl.addEventListener('change', () => {
+        saveState();
+      });
+
+      const applySlotHex = () => {
+        const parsed = hexToRgb(hexEl.value);
+        if (!parsed) {
+          const cur = state[slotKey];
+          hexEl.value = rgbToHex(cur.r, cur.g, cur.b);
+          showToast(els.toastContainer, 'Введите корректный HEX-цвет (например #FF6A00)', 'warn');
+          return;
+        }
+        state[slotKey] = { ...state[slotKey], ...parsed };
+        dualLoop.lastBleKey = '';
+        saveState();
+        refreshDualEffectControls();
+      };
+
+      hexEl.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          applySlotHex();
+          hexEl.blur();
+        }
+      });
+      hexEl.addEventListener('blur', applySlotHex);
+
+      brightSliderEl.addEventListener('input', () => {
+        state[slotKey].brightness = Math.max(1, Math.min(100, Number(brightSliderEl.value)));
+        dualLoop.lastBleKey = '';
+        refreshDualEffectControls();
+      });
+
+      brightSliderEl.addEventListener('change', () => {
+        saveState();
+      });
+
+      pickFromWheelBtn.addEventListener('click', () => {
+        state[slotKey] = {
+          r: state.rgb.r,
+          g: state.rgb.g,
+          b: state.rgb.b,
+          brightness: state.brightness,
+        };
+        dualLoop.lastBleKey = '';
+        saveState();
+        refreshDualEffectControls();
+        const label = slotKey === 'effectColor1' ? 'Цвет 1' : 'Цвет 2';
+        showToast(
+          els.toastContainer,
+          `${label}: ${rgbToHex(state.rgb.r, state.rgb.g, state.rgb.b)} (${state.brightness}%)`,
+          'success',
+          2200
+        );
+      });
+    }
+
     function setupEvents() {
       ble.addEventListener('statechange', (e) => updateBleUI(e.detail));
 
       ble.addEventListener('connected', (e) => {
         const snap = e.detail;
+        if (state.mode === 'effect' && state.power) {
+          prepareBleForDualEffect();
+          dualLoop.lastBleKey = '';
+        }
         showToast(
           els.toastContainer,
           snap.needsManualCharacteristic
@@ -543,23 +868,42 @@
         els.gattTreeContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
 
+      // Power Button
       els.btnPower.addEventListener('click', () => {
         state.power = !state.power;
-        updateDynamicTheme();
         sendPower(state.power);
+        if (!state.power) {
+          stopDualLoopTimers();
+          updateDynamicTheme();
+          refreshDualEffectControls();
+        } else if (state.mode === 'effect') {
+          prepareBleForDualEffect();
+          updateDynamicTheme();
+          refreshDualEffectControls();
+          startDualLoopTimers();
+        } else {
+          updateDynamicTheme();
+          refreshDualEffectControls();
+        }
       });
 
+      // Static Color Wheel
       colorWheel = new ColorWheel(els.colorWheelCanvas, {
         onInput: (rgb) => {
           state.rgb = rgb;
-          state.mode = 'static';
+          const wasEffect = state.mode === 'effect';
+          if (wasEffect) {
+            stopDualEffect({ restoreStatic: false });
+          }
           if (!state.power) {
             state.power = true;
             sendPower(true);
           }
+          if (wasEffect && ble.isConnected && ble.activeProfile === PROFILES.ELK_BLEDOM) {
+            sendCurrentBrightness({ throttled: false });
+          }
           updateDynamicTheme();
           refreshPresetsUI();
-          refreshEffectsUI();
           sendCurrentColor({ throttled: true });
         },
         onChange: (rgb) => {
@@ -578,7 +922,9 @@
           return;
         }
         state.rgb = parsed;
-        state.mode = 'static';
+        if (state.mode === 'effect') {
+          stopDualEffect({ restoreStatic: false });
+        }
         if (!state.power) {
           state.power = true;
           sendPower(true);
@@ -586,8 +932,10 @@
         colorWheel.setRgb(parsed.r, parsed.g, parsed.b);
         updateDynamicTheme();
         refreshPresetsUI();
-        refreshEffectsUI();
         saveState();
+        if (ble.isConnected && ble.activeProfile === PROFILES.ELK_BLEDOM) {
+          sendCurrentBrightness({ throttled: false });
+        }
         sendCurrentColor({ throttled: false });
       };
 
@@ -610,8 +958,13 @@
         }
       });
 
+      // Static Brightness Slider
       els.brightnessSlider.addEventListener('input', () => {
         state.brightness = Number(els.brightnessSlider.value);
+        if (state.mode === 'effect') {
+          stopDualEffect({ restoreStatic: false });
+          sendCurrentColor({ throttled: false });
+        }
         updateDynamicTheme();
         sendCurrentBrightness({ throttled: true });
       });
@@ -621,6 +974,7 @@
         sendCurrentBrightness({ throttled: true });
       });
 
+      // Presets
       els.presetsGrid.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-preset-index]');
         if (!btn) return;
@@ -647,7 +1001,10 @@
         }
 
         state.rgb = { r: preset.r, g: preset.g, b: preset.b };
-        state.mode = 'static';
+        const wasEffect = state.mode === 'effect';
+        if (wasEffect) {
+          stopDualEffect({ restoreStatic: false });
+        }
         if (!state.power) {
           state.power = true;
           sendPower(true);
@@ -655,8 +1012,10 @@
         colorWheel.setRgb(state.rgb.r, state.rgb.g, state.rgb.b);
         updateDynamicTheme();
         refreshPresetsUI();
-        refreshEffectsUI();
         saveState();
+        if (wasEffect && ble.isConnected && ble.activeProfile === PROFILES.ELK_BLEDOM) {
+          sendCurrentBrightness({ throttled: false });
+        }
         sendCurrentColor({ throttled: false });
       });
 
@@ -673,48 +1032,52 @@
         showToast(els.toastContainer, 'Пресеты сброшены к значениям по умолчанию', 'info');
       });
 
-      els.effectFilterBar.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-category]');
-        if (!btn) return;
-        state.effectCategory = btn.dataset.category;
-        refreshEffectsUI();
-      });
-
-      els.effectsGrid.addEventListener('click', (e) => {
-        const card = e.target.closest('[data-effect-id]');
-        if (!card) return;
-        const effectId = card.dataset.effectId;
-        state.effectId = effectId;
-        state.mode = 'effect';
-        if (!state.power) {
-          state.power = true;
-          sendPower(true);
+      // Two-Color Ping-Pong Dynamic Effect Controls
+      els.btnEffectToggle.addEventListener('click', () => {
+        if (state.mode === 'effect' && state.power) {
+          stopDualEffect({ restoreStatic: true });
+        } else {
+          startDualEffect({ resetPhase: true });
         }
-        updateDynamicTheme();
-        refreshEffectsUI();
-        saveState();
-        sendEffect(effectId);
       });
 
-      els.btnReturnStatic.addEventListener('click', () => {
-        state.mode = 'static';
-        updateDynamicTheme();
-        refreshEffectsUI();
-        sendCurrentColor({ throttled: false });
+      els.btnEffectSwap.addEventListener('click', () => {
+        const tmp = state.effectColor1;
+        state.effectColor1 = state.effectColor2;
+        state.effectColor2 = tmp;
+        dualLoop.lastBleKey = '';
+        saveState();
+        refreshDualEffectControls();
+        showToast(els.toastContainer, 'Цвет 1 и Цвет 2 поменяны местами', 'info', 2000);
       });
+
+      bindDualSlotEvents(
+        'effectColor1',
+        els.effectColor1Picker,
+        els.effectColor1Hex,
+        els.effectBrightness1Slider,
+        els.btnEffectPick1
+      );
+      bindDualSlotEvents(
+        'effectColor2',
+        els.effectColor2Picker,
+        els.effectColor2Hex,
+        els.effectBrightness2Slider,
+        els.btnEffectPick2
+      );
 
       els.speedSlider.addEventListener('input', () => {
         state.speed = Number(els.speedSlider.value);
-        updateDynamicTheme();
-        sendSpeed({ throttled: true });
+        refreshDualEffectControls();
       });
 
       els.speedSlider.addEventListener('change', () => {
         state.speed = Number(els.speedSlider.value);
         saveState();
-        sendSpeed({ throttled: true });
+        refreshDualEffectControls();
       });
 
+      // Channel Order Calibration
       els.channelOrderGroup.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-order]');
         if (!btn) return;
@@ -722,6 +1085,7 @@
         if (!CHANNEL_ORDERS.includes(order)) return;
 
         state.channelOrder = order;
+        dualLoop.lastBleKey = '';
         saveState();
         refreshChannelOrderUI();
         showToast(els.toastContainer, `Порядок каналов установлен: ${order}`, 'info', 2200);
@@ -731,6 +1095,7 @@
         }
       });
 
+      // Sleep Timer
       els.timerPresetBtns.forEach((btn) => {
         btn.addEventListener('click', () => {
           const mins = Number(btn.dataset.timerMin);
@@ -751,10 +1116,15 @@
 
       els.btnTimerCancel.addEventListener('click', () => cancelSleepTimer());
 
+      // Debug Console
       els.debugToggleBtn.addEventListener('click', () => setDebugOpen(!state.debugOpen));
 
       els.protocolSelect.addEventListener('change', () => {
         ble.setProtocolOverride(els.protocolSelect.value);
+        dualLoop.lastBleKey = '';
+        if (state.mode === 'effect' && state.power) {
+          prepareBleForDualEffect();
+        }
       });
 
       els.btnClearLog.addEventListener('click', () => {
@@ -807,9 +1177,9 @@
 
     setupEvents();
     refreshPresetsUI();
-    refreshEffectsUI();
     refreshChannelOrderUI();
     updateDynamicTheme();
+    refreshDualEffectControls();
     updateBleUI(ble.getSnapshot());
     updateTimerDisplay();
     setDebugOpen(state.debugOpen);

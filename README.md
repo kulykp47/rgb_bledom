@@ -29,7 +29,7 @@
   - Плавный интерактивный **Color Wheel на `<canvas>`** (поддержка мыши и touch-жестов) + редактируемый HEX и RGB-индикатор.
   - Регулировка яркости (1–100%).
   - **8 быстрых пресетов** с возможностью перезаписать любой пресет текущим цветом (сохранение в `localStorage`).
-  - **16 встроенных динамических эффектов** (плавные переливы, пульсации, стробоскопы, резкая смена цветов) с фильтрацией по категориям и регулировкой скорости.
+  - **Динамический цикл двух цветов (Цвет 1 ⇄ Цвет 2):** плавный зацикленный переход от первого цвета ко второму и обратно с отдельной яркостью (1–100%) для каждого цвета (яркость плавно меняется синхронно с цветом), регулировкой скорости, кнопкой «С круга» и сохранением в `localStorage`.
 - **Калибровка и таймер сна:**
   - Переключение порядка каналов (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) с сохранением в `localStorage`.
   - Таймер автовыключения (`15 / 30 / 60 мин` + произвольное время до 720 мин) с обратным отсчётом в шапке и карточке таймера.
@@ -129,7 +129,7 @@ A zero-dependency web application built with pure **HTML, CSS, and Vanilla JavaS
   - Smooth interactive **`<canvas>` Color Wheel** (mouse & touch via Pointer Events) with editable HEX input and live RGB readout.
   - Brightness slider (1–100%).
   - **8 Quick Presets** — apply instantly or overwrite any preset with the current color (persisted in `localStorage`).
-  - **16 Built-in Effects** (7-color crossfade, pulses, strobes, jumping modes) with category filters and speed control.
+  - **Two-Color Dynamic Loop (Color 1 ⇄ Color 2):** smooth continuous ping-pong transition between two custom colors with independent per-color brightness (1–100%) that smoothly interpolates alongside the color, speed control, "From Wheel" quick-copy, and `localStorage` persistence.
 - **RGB Calibration & Sleep Timer:**
   - Switchable channel order (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) persisted in `localStorage`.
   - Auto-off sleep timer (`15 / 30 / 60 min` + custom duration up to 720 min) with live countdown.
