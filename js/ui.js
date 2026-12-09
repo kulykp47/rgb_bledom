@@ -395,6 +395,70 @@
     container.appendChild(frag);
   }
 
+  function scaleForSwatch(c) {
+    const f = Math.max(0.15, Math.min(1, (c.brightness ?? 100) / 100));
+    return `rgb(${Math.round(c.r * f)}, ${Math.round(c.g * f)}, ${Math.round(c.b * f)})`;
+  }
+
+  function renderFavoriteEffects(container, favorites, activeId) {
+    container.innerHTML = '';
+
+    if (!favorites || favorites.length === 0) {
+      container.innerHTML =
+        '<div class="saved-effects-empty">Нажмите «★ В избранное», чтобы сохранить текущую пару цветов, яркости и скорость.</div>';
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+
+    for (const fx of favorites) {
+      const hex1 = rgbToHex(fx.color1.r, fx.color1.g, fx.color1.b);
+      const hex2 = rgbToHex(fx.color2.r, fx.color2.g, fx.color2.b);
+      const isSelected = activeId === fx.id;
+
+      const card = document.createElement('div');
+      card.className = `saved-effect-card${isSelected ? ' is-selected' : ''}`;
+      card.dataset.favEffectId = fx.id;
+
+      const grad = `linear-gradient(90deg, ${scaleForSwatch(fx.color1)} 0%, ${scaleForSwatch(fx.color2)} 100%)`;
+
+      card.innerHTML = `
+        <button
+          type="button"
+          class="saved-effect-load"
+          data-fav-fx-action="load"
+          title="Загрузить настройки «${escapeHtml(fx.name)}» в редактор без запуска"
+        >
+          <span class="saved-effect-gradient" style="background:${grad};" aria-hidden="true"></span>
+          <span class="saved-effect-info">
+            <span class="saved-effect-name">${escapeHtml(fx.name)}</span>
+            <code class="saved-effect-spec">${hex1} (${fx.color1.brightness}%) ⇄ ${hex2} (${fx.color2.brightness}%) · ${fx.speed}%</code>
+          </span>
+        </button>
+        <div class="saved-effect-actions">
+          <button
+            type="button"
+            class="saved-effect-icon-btn"
+            data-fav-fx-action="update"
+            title="Перезаписать «${escapeHtml(fx.name)}» текущими настройками"
+            aria-label="Перезаписать ${escapeHtml(fx.name)}"
+          >↻</button>
+          <button
+            type="button"
+            class="saved-effect-icon-btn is-danger"
+            data-fav-fx-action="delete"
+            title="Удалить «${escapeHtml(fx.name)}» из избранного"
+            aria-label="Удалить ${escapeHtml(fx.name)}"
+          >×</button>
+        </div>
+      `;
+
+      frag.appendChild(card);
+    }
+
+    container.appendChild(frag);
+  }
+
   function renderGattTree(container, servicesTree, activeCharUuid, onSelectChar) {
     container.innerHTML = '';
 
@@ -560,6 +624,7 @@
     ColorWheel,
     LedStripVisualizer,
     renderPresets,
+    renderFavoriteEffects,
     renderGattTree,
     appendLogEntry,
     showToast,

@@ -29,7 +29,8 @@
   - Плавный интерактивный **Color Wheel на `<canvas>`** (поддержка мыши и touch-жестов) + редактируемый HEX и RGB-индикатор.
   - Регулировка яркости (1–100%).
   - **8 быстрых пресетов** с возможностью перезаписать любой пресет текущим цветом (сохранение в `localStorage`).
-  - **Динамический цикл двух цветов (Цвет 1 ⇄ Цвет 2):** плавный зацикленный переход от первого цвета ко второму и обратно с отдельной яркостью (1–100%) для каждого цвета (яркость плавно меняется синхронно с цветом), регулировкой скорости, кнопкой «С круга» и сохранением в `localStorage`.
+  - **Динамический цикл двух цветов (Цвет 1 ⇄ Цвет 2):** плавный зацикленный переход от первого цвета ко второму и обратно с отдельной яркостью (1–100%) для каждого цвета (яркость плавно меняется синхронно с цветом), регулировкой скорости и кнопкой «С круга».
+  - **Избранные пользовательские эффекты:** сохраняйте свои наборы (Цвет 1, Цвет 2, обе яркости и скорость) в `localStorage`. Нажатие на избранный эффект загружает его настройки в редактор **без немедленного запуска**, чтобы вы могли при желании скорректировать параметры и запустить кнопкой «Запустить».
 - **Калибровка и таймер сна:**
   - Переключение порядка каналов (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) с сохранением в `localStorage`.
   - Таймер автовыключения (`15 / 30 / 60 мин` + произвольное время до 720 мин) с обратным отсчётом в шапке и карточке таймера.
@@ -129,7 +130,8 @@ A zero-dependency web application built with pure **HTML, CSS, and Vanilla JavaS
   - Smooth interactive **`<canvas>` Color Wheel** (mouse & touch via Pointer Events) with editable HEX input and live RGB readout.
   - Brightness slider (1–100%).
   - **8 Quick Presets** — apply instantly or overwrite any preset with the current color (persisted in `localStorage`).
-  - **Two-Color Dynamic Loop (Color 1 ⇄ Color 2):** smooth continuous ping-pong transition between two custom colors with independent per-color brightness (1–100%) that smoothly interpolates alongside the color, speed control, "From Wheel" quick-copy, and `localStorage` persistence.
+  - **Two-Color Dynamic Loop (Color 1 ⇄ Color 2):** smooth continuous ping-pong transition between two custom colors with independent per-color brightness (1–100%) that smoothly interpolates alongside the color, speed control, and "From Wheel" quick-copy.
+  - **Favorite Custom Effects:** save your favorite two-color setups (Color 1, Color 2, both brightness levels, and speed) in `localStorage`. Clicking a saved favorite loads its settings into the editor **without auto-starting**, so you can fine-tune parameters before pressing Start.
 - **RGB Calibration & Sleep Timer:**
   - Switchable channel order (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) persisted in `localStorage`.
   - Auto-off sleep timer (`15 / 30 / 60 min` + custom duration up to 720 min) with live countdown.

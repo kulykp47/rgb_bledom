@@ -32,6 +32,7 @@
     hexToRgb,
     lerpRgb,
     renderPresets,
+    renderFavoriteEffects,
     renderGattTree,
     appendLogEntry,
     showToast,
@@ -57,6 +58,27 @@
     };
   }
 
+  function sanitizeFavoriteEffects(rawList, fallbackC1, fallbackC2) {
+    if (!Array.isArray(rawList)) return [];
+    const list = [];
+    for (const item of rawList) {
+      if (!item || typeof item !== 'object') continue;
+      const name = typeof item.name === 'string' && item.name.trim() ? item.name.trim().slice(0, 36) : '';
+      if (!name) continue;
+      list.push({
+        id:
+          typeof item.id === 'string' && item.id
+            ? item.id
+            : `fx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        color1: sanitizeEffectSlot(item.color1, fallbackC1),
+        color2: sanitizeEffectSlot(item.color2, fallbackC2),
+        speed: Number.isFinite(item.speed) ? Math.max(1, Math.min(100, Math.round(item.speed))) : 55,
+      });
+    }
+    return list;
+  }
+
   function loadSavedState() {
     const fallback = {
       rgb: { r: 255, g: 158, b: 44 },
@@ -65,6 +87,7 @@
       channelOrder: 'RGB',
       effectColor1: { r: 255, g: 106, b: 0, brightness: 100 },
       effectColor2: { r: 0, g: 200, b: 255, brightness: 35 },
+      favoriteEffects: [],
       presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
       debugOpen: false,
     };
@@ -110,6 +133,11 @@
           : fallback.channelOrder,
         effectColor1: sanitizeEffectSlot(parsed.effectColor1, fallback.effectColor1),
         effectColor2: sanitizeEffectSlot(parsed.effectColor2, fallback.effectColor2),
+        favoriteEffects: sanitizeFavoriteEffects(
+          parsed.favoriteEffects,
+          fallback.effectColor1,
+          fallback.effectColor2
+        ),
         presets,
         debugOpen: Boolean(parsed.debugOpen),
       };
@@ -162,6 +190,8 @@
       speed: persisted.speed,
       effectColor1: persisted.effectColor1,
       effectColor2: persisted.effectColor2,
+      favoriteEffects: persisted.favoriteEffects,
+      selectedFavoriteEffectId: null,
       channelOrder: persisted.channelOrder,
       presets: persisted.presets,
       presetEditMode: false,
@@ -192,6 +222,7 @@
             channelOrder: state.channelOrder,
             effectColor1: state.effectColor1,
             effectColor2: state.effectColor2,
+            favoriteEffects: state.favoriteEffects,
             presets: state.presets,
             debugOpen: state.debugOpen,
           })
@@ -262,6 +293,14 @@
       effectBrightness2Value: $('effect-brightness2-value'),
       speedSlider: $('speed-slider'),
       speedValue: $('speed-value'),
+
+      // Saved favorite custom effects
+      favEffectsCount: $('fav-effects-count'),
+      btnFavEffectOpen: $('btn-fav-effect-open'),
+      favEffectForm: $('fav-effect-form'),
+      favEffectNameInput: $('fav-effect-name-input'),
+      btnFavEffectCancel: $('btn-fav-effect-cancel'),
+      favEffectsGrid: $('fav-effects-grid'),
 
       channelOrderGroup: $('channel-order-group'),
       channelOrderCurrent: $('channel-order-current'),
@@ -390,6 +429,15 @@
           state.mode === 'effect' && !state.power ? 'Пауза (питание выкл)' : 'Остановлен';
         els.effectLiveReadout.textContent = `${hex1} (${c1.brightness}%) ⇄ ${hex2} (${c2.brightness}%)`;
       }
+    }
+
+    function refreshFavoriteEffectsUI() {
+      els.favEffectsCount.textContent = String(state.favoriteEffects.length);
+      renderFavoriteEffects(
+        els.favEffectsGrid,
+        state.favoriteEffects,
+        state.selectedFavoriteEffectId
+      );
     }
 
     function refreshPresetsUI() {
@@ -1077,6 +1125,101 @@
         refreshDualEffectControls();
       });
 
+      // Saved Favorite Custom Effects
+      const closeFavEffectForm = () => {
+        els.favEffectForm.hidden = true;
+        els.favEffectNameInput.value = '';
+      };
+
+      els.btnFavEffectOpen.addEventListener('click', () => {
+        const willOpen = els.favEffectForm.hidden;
+        els.favEffectForm.hidden = !willOpen;
+        if (willOpen) {
+          els.favEffectNameInput.value = '';
+          els.favEffectNameInput.focus();
+        }
+      });
+
+      els.btnFavEffectCancel.addEventListener('click', closeFavEffectForm);
+
+      els.favEffectForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const rawName = els.favEffectNameInput.value.trim();
+        const name = rawName || `Эффект #${state.favoriteEffects.length + 1}`;
+
+        const entry = {
+          id: `fx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name: name.slice(0, 36),
+          color1: { ...state.effectColor1 },
+          color2: { ...state.effectColor2 },
+          speed: state.speed,
+        };
+
+        state.favoriteEffects.unshift(entry);
+        state.selectedFavoriteEffectId = entry.id;
+        saveState();
+        closeFavEffectForm();
+        refreshFavoriteEffectsUI();
+        showToast(els.toastContainer, `Эффект «${entry.name}» сохранён в избранное`, 'success');
+      });
+
+      els.favEffectsGrid.addEventListener('click', (e) => {
+        const actionBtn = e.target.closest('[data-fav-fx-action]');
+        if (!actionBtn) return;
+        const card = actionBtn.closest('[data-fav-effect-id]');
+        if (!card) return;
+        const fxId = card.dataset.favEffectId;
+        const fx = state.favoriteEffects.find((item) => item.id === fxId);
+        if (!fx) return;
+
+        const action = actionBtn.dataset.favFxAction;
+
+        if (action === 'load') {
+          // Load settings into the two-color editor WITHOUT applying/starting immediately
+          state.effectColor1 = { ...fx.color1 };
+          state.effectColor2 = { ...fx.color2 };
+          state.speed = fx.speed;
+          state.selectedFavoriteEffectId = fx.id;
+          dualLoop.lastBleKey = '';
+
+          if (state.mode === 'effect') {
+            stopDualEffect({ restoreStatic: true });
+          }
+
+          saveState();
+          refreshDualEffectControls();
+          refreshFavoriteEffectsUI();
+          showToast(
+            els.toastContainer,
+            `Настройки «${fx.name}» загружены — можно отрегулировать и нажать «Запустить»`,
+            'info',
+            3200
+          );
+          return;
+        }
+
+        if (action === 'update') {
+          fx.color1 = { ...state.effectColor1 };
+          fx.color2 = { ...state.effectColor2 };
+          fx.speed = state.speed;
+          state.selectedFavoriteEffectId = fx.id;
+          saveState();
+          refreshFavoriteEffectsUI();
+          showToast(els.toastContainer, `Эффект «${fx.name}» обновлён текущими настройками`, 'success');
+          return;
+        }
+
+        if (action === 'delete') {
+          state.favoriteEffects = state.favoriteEffects.filter((item) => item.id !== fxId);
+          if (state.selectedFavoriteEffectId === fxId) {
+            state.selectedFavoriteEffectId = null;
+          }
+          saveState();
+          refreshFavoriteEffectsUI();
+          showToast(els.toastContainer, `Эффект «${fx.name}» удалён из избранного`, 'info');
+        }
+      });
+
       // Channel Order Calibration
       els.channelOrderGroup.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-order]');
@@ -1180,6 +1323,7 @@
     refreshChannelOrderUI();
     updateDynamicTheme();
     refreshDualEffectControls();
+    refreshFavoriteEffectsUI();
     updateBleUI(ble.getSnapshot());
     updateTimerDisplay();
     setDebugOpen(state.debugOpen);

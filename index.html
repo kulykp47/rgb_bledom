@@ -447,6 +447,47 @@
                 value="55"
               />
             </div>
+
+            <!-- Saved Favorite Effects -->
+            <div class="saved-effects-block">
+              <div class="control-label-row">
+                <div class="saved-effects-title-wrap">
+                  <span>Избранные эффекты</span>
+                  <span id="fav-effects-count" class="saved-effects-count">0</span>
+                </div>
+                <button
+                  id="btn-fav-effect-open"
+                  type="button"
+                  class="btn-text"
+                  title="Сохранить текущие два цвета, яркости и скорость в избранное"
+                >
+                  ★ В избранное
+                </button>
+              </div>
+
+              <form id="fav-effect-form" class="saved-effect-form" hidden>
+                <label class="sr-only" for="fav-effect-name-input">Название избранного эффекта</label>
+                <input
+                  id="fav-effect-name-input"
+                  type="text"
+                  class="text-input"
+                  maxlength="36"
+                  placeholder="Название эффекта (напр.: Закат, Ночник, Неон)"
+                  autocomplete="off"
+                />
+                <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+                <button id="btn-fav-effect-cancel" type="button" class="btn btn-ghost btn-sm">
+                  Отмена
+                </button>
+              </form>
+
+              <div
+                id="fav-effects-grid"
+                class="saved-effects-grid"
+                role="group"
+                aria-label="Избранные пользовательские эффекты"
+              ></div>
+            </div>
           </section>
 
           <!-- Calibration & Timer Split Grid -->
