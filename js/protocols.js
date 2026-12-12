@@ -45,7 +45,7 @@
   const PROFILES = {
     TRIONES: 'triones',
     ELK_BLEDOM: 'elk-bledom',
-    MANUAL: 'manual',
+    UNKNOWN: 'unknown',
   };
 
   const PROFILE_META = {
@@ -67,10 +67,10 @@
       supportsHardwareBrightness: true,
       supportsSeparateSpeed: true,
     },
-    [PROFILES.MANUAL]: {
-      id: PROFILES.MANUAL,
-      label: 'Ручной режим (отладка)',
-      shortLabel: 'Ручной выбор',
+    [PROFILES.UNKNOWN]: {
+      id: PROFILES.UNKNOWN,
+      label: 'Несовместимый контроллер',
+      shortLabel: 'Несовместимо',
       serviceUuids: [],
       writeCharUuids: [],
       supportsHardwareBrightness: false,
@@ -231,14 +231,6 @@
     return str;
   }
 
-  function formatUuidLabel(uuid) {
-    const short = shortUuid(uuid);
-    if (/^[0-9a-f]{4}$/.test(short)) {
-      return `0x${short.toUpperCase()}`;
-    }
-    return short;
-  }
-
   function reorderRgb(r, g, b, order = 'RGB') {
     const map = {
       R: clampInt(r, 0, 255),
@@ -342,47 +334,6 @@
     return new Uint8Array([0xbb, modeByte, speedByte, 0x44]);
   }
 
-  function bytesToHex(bytes) {
-    return Array.from(bytes)
-      .map((b) => (b & 0xff).toString(16).toUpperCase().padStart(2, '0'))
-      .join(' ');
-  }
-
-  function parseHexString(input) {
-    const cleaned = String(input || '').trim();
-    if (!cleaned) {
-      throw new Error('Введите хотя бы один байт в HEX (например: CC 23 33)');
-    }
-
-    let tokens = cleaned.split(/[\s,;:-]+/).filter(Boolean);
-
-    if (tokens.length === 1 && !tokens[0].toLowerCase().startsWith('0x') && tokens[0].length > 2) {
-      const raw = tokens[0];
-      if (raw.length % 2 !== 0) {
-        throw new Error('Нечётное количество HEX-символов в слитной строке');
-      }
-      tokens = raw.match(/.{1,2}/g) || [];
-    }
-
-    const bytes = [];
-    for (const token of tokens) {
-      const stripped = token.replace(/^0x/i, '');
-      if (!/^[0-9a-fA-F]{1,2}$/.test(stripped)) {
-        throw new Error(`Некорректный HEX-байт: "${token}"`);
-      }
-      bytes.push(parseInt(stripped, 16));
-    }
-
-    if (bytes.length === 0) {
-      throw new Error('Не удалось распознать байты HEX');
-    }
-    if (bytes.length > 512) {
-      throw new Error('Пакет слишком длинный (максимум 512 байт)');
-    }
-
-    return new Uint8Array(bytes);
-  }
-
   function detectProtocolFromServices(servicesTree) {
     const findMatch = (targetServices, targetChars) => {
       for (const svc of servicesTree) {
@@ -422,8 +373,30 @@
       };
     }
 
+    // Fallback: pick first writable characteristic in known auxiliary services or any discovered service
+    const auxMatch = findMatch(['ffe0', 'ae00'], ['ffe1', 'ae01']);
+    if (auxMatch) {
+      return {
+        profile: PROFILES.TRIONES,
+        serviceUuid: auxMatch.service.uuid,
+        characteristic: auxMatch.characteristic,
+      };
+    }
+
+    for (const svc of servicesTree) {
+      for (const ch of svc.characteristics) {
+        if (ch.properties.writeWithoutResponse || ch.properties.write) {
+          return {
+            profile: PROFILES.TRIONES,
+            serviceUuid: svc.uuid,
+            characteristic: ch,
+          };
+        }
+      }
+    }
+
     return {
-      profile: PROFILES.MANUAL,
+      profile: PROFILES.UNKNOWN,
       serviceUuid: null,
       characteristic: null,
     };
@@ -440,7 +413,6 @@
     EFFECTS,
     clampInt,
     shortUuid,
-    formatUuidLabel,
     reorderRgb,
     scaleRgbByBrightness,
     mapSpeedToTrionesByte,
@@ -450,8 +422,6 @@
     buildBrightnessPacket,
     buildEffectPackets,
     buildSpeedPacket,
-    bytesToHex,
-    parseHexString,
     detectProtocolFromServices,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : window);

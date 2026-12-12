@@ -1,0 +1,57 @@
+{
+  "name": "rgb-bledom",
+  "version": "1.6.0",
+  "description": "Portable Windows desktop & Web Bluetooth controller for RGB LED strips (LEDBLE / Triones / ELK-BLEDOM)",
+  "main": "electron/main.js",
+  "author": "kulykp47",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win portable zip --x64",
+    "build:win:exe": "electron-builder --win portable --x64",
+    "build:win:zip": "electron-builder --win zip --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "io.github.kulykp47.rgbbledom",
+    "productName": "RGB BLEDOM",
+    "asar": true,
+    "compression": "normal",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "index.html",
+      "styles.css",
+      "js/**/*",
+      "electron/**/*",
+      "assets/icon.png",
+      "assets/icon.ico"
+    ],
+    "win": {
+      "icon": "assets/icon.ico",
+      "requestedExecutionLevel": "asInvoker",
+      "artifactName": "RGB-BLEDOM-Portable-${version}-win-${arch}.${ext}",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "RGB-BLEDOM-Portable-${version}-${arch}.exe"
+    }
+  }
+}

@@ -29,8 +29,8 @@
   --text-primary: #f4f6fb;
   --text-secondary: #a2acc2;
   --text-muted: #6c768e;
-  --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: 'Manrope', 'Segoe UI Variable', 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Semantic Status Colors */
   --status-connected: #22d37a;
@@ -1452,384 +1452,311 @@ select:focus-visible {
 }
 
 /* -------------------------------------------------------------------------- */
-/* Collapsible BLE Debug Console                                              */
+/* Desktop Window Titlebar (Windows Portable App)                             */
 /* -------------------------------------------------------------------------- */
 
-.debug-panel {
-  overflow: hidden;
+.desktop-titlebar {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 140px 0 14px;
+  background: rgba(8, 9, 13, 0.86);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  -webkit-app-region: drag;
+  user-select: none;
 }
 
-.debug-accordion-header {
-  width: 100%;
-  padding: 15px 18px;
-  background: transparent;
-  border: none;
+.desktop-titlebar-drag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.desktop-titlebar-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent-solid);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), calc(var(--led-active) * 0.85));
+  transition: background-color 0.25s ease, box-shadow 0.25s ease;
+}
+
+.desktop-titlebar-title {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   color: var(--text-primary);
+}
+
+.desktop-titlebar-tag {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+html.is-desktop-app body {
+  user-select: none;
+}
+
+html.is-desktop-app input,
+html.is-desktop-app code {
+  user-select: text;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Desktop Bluetooth Device Picker & Pairing Modals                           */
+/* -------------------------------------------------------------------------- */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(4, 5, 9, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.modal-card {
+  width: min(480px, 100%);
+  max-height: min(600px, calc(100dvh - 40px));
+  padding: 18px;
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--bg-elevated-strong);
+  border-color: var(--border-strong);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
+}
+
+.modal-card-sm {
+  width: min(400px, 100%);
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
-  cursor: pointer;
-  font-family: var(--font-sans);
-  text-align: left;
-  transition: background-color 0.18s ease;
+  gap: 12px;
 }
 
-.debug-accordion-header:hover {
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.debug-header-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.debug-header-left h2 {
+.modal-header h2 {
   margin: 0;
-  font-size: 0.94rem;
+  font-size: 1rem;
   font-weight: 700;
 }
 
-.debug-chevron {
-  color: var(--text-secondary);
-  transition: transform 0.25s var(--ease-out);
-}
-
-.debug-panel.is-open .debug-chevron {
-  transform: rotate(180deg);
-}
-
-.debug-header-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.debug-target-chip {
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  color: var(--text-secondary);
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border-subtle);
-}
-
-.debug-packet-badge {
-  font-family: var(--font-mono);
-  font-size: 0.73rem;
-  font-weight: 600;
-  padding: 4px 8px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--text-primary);
-}
-
-.debug-body {
-  border-top: 1px solid var(--border-subtle);
-  padding: 16px 18px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.debug-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.debug-protocol-picker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.debug-protocol-picker label {
+.modal-subtitle {
+  margin: 3px 0 0;
   font-size: 0.8rem;
-  font-weight: 600;
   color: var(--text-secondary);
 }
 
-.debug-protocol-picker .select-input {
-  width: auto;
-  min-width: 240px;
-}
-
-.debug-log-actions {
+.modal-title-wrap {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  gap: 12px;
 }
 
-.debug-columns {
+.ble-scan-spinner {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(var(--accent-rgb), 0.25);
+  border-top-color: var(--accent-solid);
+  animation: ble-spin 0.85s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes ble-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ble-picker-tabs {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 14px;
-}
-
-.debug-box {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
   border-radius: var(--radius-md);
   background: var(--bg-inset);
   border: 1px solid var(--border-subtle);
-  min-width: 0;
 }
 
-.debug-box-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.debug-box-header h3 {
-  margin: 0;
-  font-size: 0.82rem;
-  font-weight: 700;
-  color: var(--text-primary);
-}
-
-.debug-box-hint {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-}
-
-.gatt-tree-container {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-height: 290px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-
-.gatt-service {
-  border-radius: var(--radius-sm);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  background: rgba(255, 255, 255, 0.02);
-  overflow: hidden;
-}
-
-.gatt-service-header {
+.ble-filter-tab {
   padding: 7px 10px;
-  background: rgba(255, 255, 255, 0.04);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 7px;
-  font-size: 0.75rem;
-}
-
-.gatt-kind {
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  padding: 2px 5px;
-  border-radius: 4px;
-  background: rgba(56, 189, 248, 0.16);
-  color: #7dd3fc;
-}
-
-.gatt-uuid-short {
-  font-family: var(--font-mono);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.gatt-uuid-full {
-  font-family: var(--font-mono);
-  font-size: 0.69rem;
-  color: var(--text-muted);
-  word-break: break-all;
-}
-
-.gatt-char-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.gatt-char {
-  padding: 8px 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.gatt-char.is-selected {
-  background: rgba(var(--accent-rgb), 0.12);
-}
-
-.gatt-char-main {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 7px;
-}
-
-.gatt-props {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.prop-badge {
-  font-family: var(--font-mono);
-  font-size: 0.66rem;
-  padding: 2px 6px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-secondary);
-}
-
-.prop-write,
-.prop-writeWithoutResponse {
-  background: rgba(34, 211, 122, 0.15);
-  color: #6ee7b7;
-}
-
-.prop-notify,
-.prop-indicate {
-  background: rgba(251, 191, 36, 0.14);
-  color: #fcd34d;
-}
-
-.prop-read {
-  background: rgba(56, 189, 248, 0.14);
-  color: #7dd3fc;
-}
-
-.btn-mini {
-  padding: 4px 9px;
-  border-radius: 6px;
-  border: 1px solid var(--border-subtle);
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 0.72rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
-.btn-mini:hover {
-  border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.12);
+.ble-filter-tab:hover {
+  color: var(--text-primary);
 }
 
-.btn-mini.is-active {
-  background: rgba(var(--accent-rgb), 0.24);
-  border-color: rgba(var(--accent-rgb), 0.65);
+.ble-filter-tab.is-active {
+  color: #ffffff;
+  background: rgba(var(--accent-rgb), 0.2);
+  border-color: rgba(var(--accent-rgb), 0.52);
 }
 
-.gatt-ro-hint,
-.gatt-char-empty {
-  font-size: 0.72rem;
-  color: var(--text-muted);
-  padding: 4px 8px;
-}
-
-/* Packet Log */
-.debug-log-container {
-  height: 230px;
-  overflow-y: auto;
+.ble-picker-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  border-radius: var(--radius-sm);
-  background: rgba(4, 5, 8, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
+  gap: 8px;
+  min-height: 150px;
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 3px;
 }
 
-.debug-empty {
-  color: var(--text-muted);
-  font-family: var(--font-sans);
-  font-size: 0.8rem;
-  padding: 12px 6px;
+.ble-picker-empty {
+  margin: auto 0;
+  padding: 24px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  border: 1px dashed var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  line-height: 1.5;
   text-align: center;
 }
 
-.log-row {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  line-height: 1.45;
-  padding: 3px 4px;
-  border-radius: 4px;
-}
-
-.log-row:hover {
+.ble-device-item {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
   background: rgba(255, 255, 255, 0.03);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.12s ease;
 }
 
-.log-time {
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
+.ble-device-item:hover {
+  border-color: rgba(var(--accent-rgb), 0.58);
+  background: rgba(var(--accent-rgb), 0.1);
+}
+
+.ble-device-item:active {
+  transform: scale(0.99);
+}
+
+.ble-device-item.is-led {
+  border-color: rgba(var(--accent-rgb), 0.34);
+}
+
+.ble-device-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
   flex-shrink: 0;
+  color: var(--accent-solid);
+  background: rgba(var(--accent-rgb), 0.14);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
 }
 
-.log-badge {
+.ble-device-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ble-device-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ble-device-name {
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ble-device-badge {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
   font-size: 0.65rem;
   font-weight: 700;
-  padding: 1px 5px;
-  border-radius: 4px;
+  background: rgba(34, 211, 122, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(34, 211, 122, 0.34);
   flex-shrink: 0;
 }
 
-.log-tx .log-badge {
-  background: rgba(34, 211, 122, 0.18);
-  color: #6ee7b7;
-}
-
-.log-sys .log-badge {
-  background: rgba(148, 163, 184, 0.16);
-  color: #cbd5e1;
-}
-
-.log-warn .log-badge {
-  background: rgba(245, 158, 11, 0.2);
-  color: #fcd34d;
-}
-
-.log-err .log-badge {
-  background: rgba(244, 63, 94, 0.2);
-  color: #fda4af;
-}
-
-.log-body {
-  word-break: break-word;
-  color: var(--text-secondary);
-}
-
-.log-hex {
-  color: #ffffff;
-  background: rgba(255, 255, 255, 0.07);
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-weight: 600;
-}
-
-.log-meta {
+.ble-device-id {
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
   color: var(--text-muted);
-  font-size: 0.69rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.manual-hex-form {
+.ble-device-action {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.ble-device-item:hover .ble-device-action {
+  color: var(--text-primary);
+}
+
+.ble-pairing-form {
   display: flex;
-  gap: 8px;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.modal-footer-hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1840,7 +1767,7 @@ select:focus-visible {
   position: fixed;
   right: 16px;
   bottom: 16px;
-  z-index: 100;
+  z-index: 150;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1884,23 +1811,25 @@ select:focus-visible {
 /* Custom Scrollbars                                                          */
 /* -------------------------------------------------------------------------- */
 
-.effects-grid::-webkit-scrollbar,
-.gatt-tree-container::-webkit-scrollbar,
-.debug-log-container::-webkit-scrollbar {
-  width: 6px;
+body::-webkit-scrollbar,
+.ble-picker-list::-webkit-scrollbar {
+  width: 7px;
 }
 
-.effects-grid::-webkit-scrollbar-track,
-.gatt-tree-container::-webkit-scrollbar-track,
-.debug-log-container::-webkit-scrollbar-track {
+body::-webkit-scrollbar-track,
+.ble-picker-list::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.effects-grid::-webkit-scrollbar-thumb,
-.gatt-tree-container::-webkit-scrollbar-thumb,
-.debug-log-container::-webkit-scrollbar-thumb {
+body::-webkit-scrollbar-thumb,
+.ble-picker-list::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.14);
   border-radius: 999px;
+}
+
+body::-webkit-scrollbar-thumb:hover,
+.ble-picker-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1909,7 +1838,7 @@ select:focus-visible {
 
 @media (min-width: 640px) {
   .app-shell {
-    padding: 20px 22px 54px;
+    padding: 20px 22px 44px;
     gap: 16px;
   }
 
@@ -1943,10 +1872,6 @@ select:focus-visible {
 
   .presets-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .debug-columns {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   }
 }
 

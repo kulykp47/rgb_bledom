@@ -1,0 +1,63 @@
+name: Build Windows Portable App
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-portable:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows Portable (.exe and .zip)
+        run: npm run build:win
+
+      - name: Upload portable build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RGB-BLEDOM-Windows-Portable
+          path: |
+            dist/RGB-BLEDOM-Portable-*.exe
+            dist/RGB-BLEDOM-Portable-*.zip
+          if-no-files-found: error
+
+      - name: Attach portable builds to GitHub Release (on tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $files = Get-ChildItem -Path dist -File | Where-Object {
+            $_.Name -like "RGB-BLEDOM-Portable-*.exe" -or $_.Name -like "RGB-BLEDOM-Portable-*.zip"
+          }
+          $ErrorActionPreference = "Continue"
+          gh release view $tag *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+          if (-not $exists) {
+            gh release create $tag @($files.FullName) --title "$tag — Windows Portable" --generate-notes
+          } else {
+            gh release upload $tag @($files.FullName) --clobber
+          }

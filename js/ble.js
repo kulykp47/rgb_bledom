@@ -1,7 +1,7 @@
 /**
  * Web Bluetooth API Controller for RGB BLE LED Strips
  *
- * Works directly via file:// (<script defer>) and over HTTP/HTTPS.
+ * Works in the Electron portable Windows app, via file:// (<script defer>), and over HTTP/HTTPS.
  * Exposes API on globalThis.RgbBledom.ble
  */
 ((root) => {
@@ -14,13 +14,11 @@
     PROFILES,
     PROFILE_META,
     shortUuid,
-    formatUuidLabel,
-    bytesToHex,
     detectProtocolFromServices,
   } = ns.protocols;
 
   /**
-   * Inspect browser & security context for Web Bluetooth compatibility.
+   * Inspect runtime & security context for Web Bluetooth compatibility.
    */
   function checkWebBluetoothSupport() {
     const isSecure = typeof window !== 'undefined' ? Boolean(window.isSecureContext) : false;
@@ -34,7 +32,7 @@
         reason: 'insecure_context',
         title: 'Требуется защищённый контекст (HTTPS, localhost или локальный файл в Chrome/Edge)',
         message:
-          'Web Bluetooth API заблокирован браузером на незащищённом HTTP. Откройте index.html локально в Google Chrome / Microsoft Edge, либо через https:// или http://localhost.',
+          'Web Bluetooth API заблокирован на незащищённом HTTP. Используйте портативное приложение для Windows или откройте index.html локально в Google Chrome / Microsoft Edge.',
       };
     }
 
@@ -44,9 +42,9 @@
         secureContext: true,
         hasBluetooth: false,
         reason: 'unsupported_browser',
-        title: 'Браузер не поддерживает Web Bluetooth API',
+        title: 'Среда не поддерживает Web Bluetooth API',
         message:
-          'Safari, Firefox и браузеры на iOS не поддерживают Web Bluetooth. Откройте index.html в Google Chrome, Microsoft Edge, Opera или Brave (Windows, macOS, Linux, Android).',
+          'Safari, Firefox и браузеры на iOS не поддерживают Web Bluetooth. Используйте портативное приложение для Windows или Google Chrome, Microsoft Edge, Opera, Brave.',
       };
     }
 
@@ -68,12 +66,9 @@
 
       this.device = null;
       this.server = null;
-      this.servicesTree = [];
       this.activeServiceUuid = null;
       this.activeCharEntry = null;
-
       this.detectedProfile = null;
-      this.protocolOverride = 'auto'; // 'auto' | 'triones' | 'elk-bledom'
 
       this.isConnecting = false;
       this._intentionalDisconnect = false;
@@ -98,13 +93,12 @@
     }
 
     get activeProfile() {
-      if (this.protocolOverride !== 'auto') {
-        return this.protocolOverride;
-      }
-      return this.detectedProfile || PROFILES.TRIONES;
+      return this.detectedProfile && this.detectedProfile !== PROFILES.UNKNOWN
+        ? this.detectedProfile
+        : PROFILES.TRIONES;
     }
 
-    get needsManualCharacteristic() {
+    get isUnsupportedDevice() {
       return this.isConnected && !this.activeCharEntry;
     }
 
@@ -116,25 +110,16 @@
       this.dispatchEvent(new CustomEvent(type, { detail }));
     }
 
-    _log(level, message, meta = {}) {
-      this._emit('log', {
-        timestamp: new Date(),
-        level,
-        message,
-        ...meta,
-      });
-    }
-
-    setProtocolOverride(override) {
-      if (!['auto', PROFILES.TRIONES, PROFILES.ELK_BLEDOM].includes(override)) return;
-      this.protocolOverride = override;
-      this._log(
-        'sys',
-        override === 'auto'
-          ? `Протокол: автоопределение (${PROFILE_META[this.activeProfile]?.shortLabel || 'н/д'})`
-          : `Выбран протокол вручную: ${PROFILE_META[override].label}`
-      );
-      this._emit('statechange', this.getSnapshot());
+    buildRequestOptions({ scanAll = false } = {}) {
+      return scanAll
+        ? {
+            acceptAllDevices: true,
+            optionalServices: OPTIONAL_SERVICES,
+          }
+        : {
+            filters: QUICK_SCAN_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
+            optionalServices: OPTIONAL_SERVICES,
+          };
     }
 
     async connect({ scanAll = false } = {}) {
@@ -147,54 +132,49 @@
       this._emit('statechange', this.getSnapshot());
 
       try {
-        const requestOptions = scanAll
-          ? {
-              acceptAllDevices: true,
-              optionalServices: OPTIONAL_SERVICES,
-            }
-          : {
-              filters: QUICK_SCAN_NAME_PREFIXES.map((namePrefix) => ({ namePrefix })),
-              optionalServices: OPTIONAL_SERVICES,
-            };
-
-        this._log(
-          'sys',
-          scanAll
-            ? 'Открыт поиск всех BLE-устройств (acceptAllDevices: true)...'
-            : `Быстрый поиск BLE (${QUICK_SCAN_NAME_PREFIXES.join(', ')})...`
-        );
-
-        const device = await navigator.bluetooth.requestDevice(requestOptions);
-
-        if (this.device && this.device !== device) {
-          this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
-          if (this.device.gatt?.connected) {
-            this._intentionalDisconnect = true;
-            try {
-              this.device.gatt.disconnect();
-            } catch {
-              // ignore
-            }
-          }
-        }
-
-        this.device = device;
-        this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
-        this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
-
-        await this._connectGattAndDiscover();
-        return this.getSnapshot();
-      } catch (err) {
-        if (err?.name === 'NotFoundError') {
-          this._log('sys', 'Выбор устройства отменён пользователем');
-        } else {
-          this._log('err', `Ошибка подключения: ${err?.message || err}`);
-        }
-        throw err;
+        const device = await navigator.bluetooth.requestDevice(this.buildRequestOptions({ scanAll }));
+        return await this._attachAndConnect(device);
       } finally {
         this.isConnecting = false;
         this._emit('statechange', this.getSnapshot());
       }
+    }
+
+    async connectToDevice(device) {
+      if (!device) {
+        throw new Error('Устройство Bluetooth не выбрано');
+      }
+
+      this.isConnecting = true;
+      this._emit('statechange', this.getSnapshot());
+
+      try {
+        return await this._attachAndConnect(device);
+      } finally {
+        this.isConnecting = false;
+        this._emit('statechange', this.getSnapshot());
+      }
+    }
+
+    async _attachAndConnect(device) {
+      if (this.device && this.device !== device) {
+        this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
+        if (this.device.gatt?.connected) {
+          this._intentionalDisconnect = true;
+          try {
+            this.device.gatt.disconnect();
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      this.device = device;
+      this.device.removeEventListener('gattserverdisconnected', this._onDisconnectedBound);
+      this.device.addEventListener('gattserverdisconnected', this._onDisconnectedBound);
+
+      await this._connectGattAndDiscover();
+      return this.getSnapshot();
     }
 
     async reconnect() {
@@ -206,12 +186,8 @@
       this._emit('statechange', this.getSnapshot());
 
       try {
-        this._log('sys', `Переподключение к ${this.deviceName}...`);
         await this._connectGattAndDiscover();
         return this.getSnapshot();
-      } catch (err) {
-        this._log('err', `Не удалось переподключиться: ${err?.message || err}`);
-        throw err;
       } finally {
         this.isConnecting = false;
         this._emit('statechange', this.getSnapshot());
@@ -222,11 +198,9 @@
       this._clearPendingWrites();
       if (this.device?.gatt?.connected) {
         this._intentionalDisconnect = true;
-        this._log('sys', `Отключение от ${this.deviceName}...`);
         this.device.gatt.disconnect();
       }
       this.server = null;
-      this.servicesTree = [];
       this.activeServiceUuid = null;
       this.activeCharEntry = null;
       this.detectedProfile = null;
@@ -238,7 +212,6 @@
       this._clearPendingWrites();
 
       this.server = await this.device.gatt.connect();
-      this._log('sys', `GATT-соединение установлено с «${this.deviceName}»`);
 
       const primaryServices = await this.server.getPrimaryServices();
       const tree = [];
@@ -265,64 +238,19 @@
               characteristic: ch,
             });
           }
-        } catch (err) {
-          this._log(
-            'warn',
-            `Не удалось прочитать характеристики сервиса ${formatUuidLabel(service.uuid)}: ${err.message}`
-          );
+        } catch {
+          // Ignore services whose characteristics cannot be enumerated
         }
         tree.push(sEntry);
       }
-
-      this.servicesTree = tree;
 
       const detected = detectProtocolFromServices(tree);
       this.detectedProfile = detected.profile;
       this.activeServiceUuid = detected.serviceUuid;
       this.activeCharEntry = detected.characteristic;
 
-      if (detected.profile === PROFILES.MANUAL || !detected.characteristic) {
-        this._log(
-          'warn',
-          'Стандартный профиль (LEDBLE/Triones или ELK-BLEDOM) не найден. Выберите характеристику для записи вручную в консоли отладки.'
-        );
-        this._emit('manual-required', { servicesTree: this.servicesTree });
-      } else {
-        const modeStr = detected.characteristic.properties.writeWithoutResponse
-          ? 'writeWithoutResponse'
-          : 'writeWithResponse';
-        this._log(
-          'sys',
-          `Определён ${PROFILE_META[detected.profile].label} (Service ${formatUuidLabel(
-            detected.serviceUuid
-          )}, Char ${formatUuidLabel(detected.characteristic.uuid)}, ${modeStr})`
-        );
-      }
-
       this._emit('connected', this.getSnapshot());
       this._emit('statechange', this.getSnapshot());
-    }
-
-    selectCharacteristic(serviceUuid, charUuid) {
-      const svc = this.servicesTree.find((s) => s.uuid === serviceUuid);
-      if (!svc) return false;
-      const ch = svc.characteristics.find((c) => c.uuid === charUuid);
-      if (!ch) return false;
-
-      if (!ch.properties.write && !ch.properties.writeWithoutResponse) {
-        this._log('warn', `Характеристика ${formatUuidLabel(ch.uuid)} не поддерживает запись`);
-        return false;
-      }
-
-      this.activeServiceUuid = svc.uuid;
-      this.activeCharEntry = ch;
-
-      this._log(
-        'sys',
-        `Выбрана характеристика записи: ${formatUuidLabel(ch.uuid)} (сервис ${formatUuidLabel(svc.uuid)})`
-      );
-      this._emit('statechange', this.getSnapshot());
-      return true;
     }
 
     async _handleGattDisconnected() {
@@ -334,26 +262,23 @@
       this.activeCharEntry = null;
 
       if (wasIntentional) {
-        this._log('sys', `Устройство «${this.deviceName}» отключено`);
         this._emit('disconnected', { unexpected: false, deviceName: this.deviceName, canReconnect: true });
         this._emit('statechange', this.getSnapshot());
         return;
       }
 
-      this._log('warn', `Соединение с «${this.deviceName}» потеряно (gattserverdisconnected)`);
       this._emit('disconnected', { unexpected: true, deviceName: this.deviceName, canReconnect: true });
       this._emit('statechange', this.getSnapshot());
 
       if (this.autoReconnect && this.device && !this._reconnecting) {
         this._reconnecting = true;
-        this._log('sys', 'Попытка автоматического переподключения через 1.5 сек...');
         await new Promise((r) => setTimeout(r, 1500));
         try {
           if (!this.isConnected && this.device) {
             await this.reconnect();
           }
         } catch {
-          this._log('warn', 'Автопереподключение не удалось — воспользуйтесь кнопкой «Переподключить»');
+          // User can retry via the Quick Reconnect banner
         } finally {
           this._reconnecting = false;
         }
@@ -434,12 +359,9 @@
             continue;
           }
           try {
-            await this._writeBytes(item.bytes, item.label);
+            await this._writeBytes(item.bytes);
             item.resolve(true);
           } catch (err) {
-            this._log('err', `Ошибка отправки [${item.label}]: ${err?.message || err}`, {
-              hex: bytesToHex(item.bytes),
-            });
             item.reject(err);
           }
         }
@@ -448,29 +370,23 @@
       }
     }
 
-    async _writeBytes(bytes, label) {
-      const hex = bytesToHex(bytes);
-
+    async _writeBytes(bytes) {
       if (!this.activeCharEntry || !this.activeCharEntry.characteristic) {
-        throw new Error('Характеристика для записи не выбрана. Выберите её в консоли отладки.');
+        throw new Error('Устройство не поддерживает управление (нет характеристики для записи).');
       }
 
       const ch = this.activeCharEntry.characteristic;
       const props = this.activeCharEntry.properties;
-      let methodUsed = 'writeValue';
 
       if (props.writeWithoutResponse && typeof ch.writeValueWithoutResponse === 'function') {
         try {
           await ch.writeValueWithoutResponse(bytes);
-          methodUsed = 'writeNoResp';
         } catch (err) {
           if (err?.name === 'NotSupportedError' || err?.name === 'NotAllowedError') {
             if (typeof ch.writeValueWithResponse === 'function') {
               await ch.writeValueWithResponse(bytes);
-              methodUsed = 'writeWithResp (fallback)';
             } else {
               await ch.writeValue(bytes);
-              methodUsed = 'writeValue (fallback)';
             }
           } else {
             throw err;
@@ -478,18 +394,9 @@
         }
       } else if (props.write && typeof ch.writeValueWithResponse === 'function') {
         await ch.writeValueWithResponse(bytes);
-        methodUsed = 'writeWithResp';
       } else {
         await ch.writeValue(bytes);
-        methodUsed = 'writeValue';
       }
-
-      this._log('tx', label, {
-        hex,
-        charUuid: formatUuidLabel(ch.uuid),
-        method: methodUsed,
-        profile: PROFILE_META[this.activeProfile]?.shortLabel || this.activeProfile,
-      });
     }
 
     getSnapshot() {
@@ -499,13 +406,11 @@
         deviceName: this.deviceName,
         detectedProfile: this.detectedProfile,
         activeProfile: this.activeProfile,
-        protocolOverride: this.protocolOverride,
-        profileMeta: PROFILE_META[this.activeProfile] || PROFILE_META[PROFILES.MANUAL],
+        profileMeta: PROFILE_META[this.detectedProfile || this.activeProfile] || PROFILE_META[PROFILES.UNKNOWN],
         activeServiceUuid: this.activeServiceUuid,
         activeCharUuid: this.activeCharEntry?.uuid || null,
-        needsManualCharacteristic: this.needsManualCharacteristic,
+        isUnsupportedDevice: this.isUnsupportedDevice,
         canQuickReconnect: this.canQuickReconnect,
-        servicesTree: this.servicesTree,
       };
     }
   }

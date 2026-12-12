@@ -1,24 +1,23 @@
 /**
  * Main Application Entry Point
- * Works directly via file:// (<script defer>) and over HTTP/HTTPS.
+ * Works in the Electron Windows portable app, via file:// (<script defer>), and over HTTP/HTTPS.
  *
- * Coordinates state, localStorage persistence, BLE controller, ColorWheel,
+ * Coordinates state, portable/localStorage persistence, BLE controller, ColorWheel,
  * LED Strip indicator, Presets, Two-Color Ping-Pong Dynamic Effect (with per-color
- * brightness interpolation), Calibration, Sleep Timer & Debug Console.
+ * brightness interpolation), Calibration, Sleep Timer & Desktop BLE Picker.
  */
 ((root) => {
   'use strict';
 
   const ns = (root.RgbBledom = root.RgbBledom || {});
   const {
+    QUICK_SCAN_NAME_PREFIXES,
     CHANNEL_ORDERS,
     PROFILES,
     buildPowerPacket,
     buildColorPacket,
     buildScaledColorPacket,
     buildBrightnessPacket,
-    parseHexString,
-    formatUuidLabel,
     scaleRgbByBrightness,
   } = ns.protocols;
 
@@ -33,12 +32,12 @@
     lerpRgb,
     renderPresets,
     renderFavoriteEffects,
-    renderGattTree,
-    appendLogEntry,
+    renderBleDeviceList,
     showToast,
     formatCountdown,
   } = ns.ui;
 
+  const desktopApi = root.electronAPI || null;
   const STORAGE_KEY = 'rgb_bledom_settings_v1';
   const EFFECT_BLE_INTERVAL_MS = 80; // ~12.5 FPS atomic BLE updates (smooth & buffer-safe)
 
@@ -79,6 +78,26 @@
     return list;
   }
 
+  function readPersistedObject() {
+    if (desktopApi && typeof desktopApi.loadSettings === 'function') {
+      try {
+        const fromDisk = desktopApi.loadSettings();
+        if (fromDisk && typeof fromDisk === 'object') {
+          return fromDisk;
+        }
+      } catch {
+        // Fall back to localStorage
+      }
+    }
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+
   function loadSavedState() {
     const fallback = {
       rgb: { r: 255, g: 158, b: 44 },
@@ -89,13 +108,11 @@
       effectColor2: { r: 0, g: 200, b: 255, brightness: 35 },
       favoriteEffects: [],
       presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
-      debugOpen: false,
     };
 
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return fallback;
-      const parsed = JSON.parse(raw);
+      const parsed = readPersistedObject();
+      if (!parsed) return fallback;
 
       const rgb =
         parsed.rgb &&
@@ -139,7 +156,6 @@
           fallback.effectColor2
         ),
         presets,
-        debugOpen: Boolean(parsed.debugOpen),
       };
     } catch {
       return fallback;
@@ -195,8 +211,6 @@
       channelOrder: persisted.channelOrder,
       presets: persisted.presets,
       presetEditMode: false,
-      debugOpen: persisted.debugOpen,
-      packetCount: 0,
       timerEndMs: null,
       timerIntervalId: null,
     };
@@ -212,21 +226,25 @@
     };
 
     function saveState() {
+      const payload = {
+        rgb: state.rgb,
+        brightness: state.brightness,
+        speed: state.speed,
+        channelOrder: state.channelOrder,
+        effectColor1: state.effectColor1,
+        effectColor2: state.effectColor2,
+        favoriteEffects: state.favoriteEffects,
+        presets: state.presets,
+      };
+      if (desktopApi && typeof desktopApi.saveSettings === 'function') {
+        try {
+          desktopApi.saveSettings(payload);
+        } catch {
+          // Ignore disk write failure
+        }
+      }
       try {
-        localStorage.setItem(
-          STORAGE_KEY,
-          JSON.stringify({
-            rgb: state.rgb,
-            brightness: state.brightness,
-            speed: state.speed,
-            channelOrder: state.channelOrder,
-            effectColor1: state.effectColor1,
-            effectColor2: state.effectColor2,
-            favoriteEffects: state.favoriteEffects,
-            presets: state.presets,
-            debugOpen: state.debugOpen,
-          })
-        );
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
       } catch {
         // Ignore storage quota or private-mode restrictions
       }
@@ -235,6 +253,7 @@
     const $ = (id) => document.getElementById(id);
 
     const els = {
+      desktopTitlebar: $('desktop-titlebar'),
       statusDot: $('status-dot'),
       statusText: $('status-text'),
       statusMeta: $('status-meta'),
@@ -250,8 +269,7 @@
       reconnectDeviceName: $('reconnect-device-name'),
       btnQuickReconnect: $('btn-quick-reconnect'),
       btnDismissReconnect: $('btn-dismiss-reconnect'),
-      manualBanner: $('manual-banner'),
-      btnOpenManualDebug: $('btn-open-manual-debug'),
+      unsupportedBanner: $('unsupported-banner'),
 
       stripContainer: $('led-strip-visualizer'),
       stripModeLabel: $('strip-mode-label'),
@@ -312,20 +330,30 @@
       timerActiveBox: $('timer-active-box'),
       timerCountdownText: $('timer-countdown-text'),
 
-      debugToggleBtn: $('debug-toggle-btn'),
-      debugBody: $('debug-body'),
-      debugPacketBadge: $('debug-packet-badge'),
-      protocolSelect: $('protocol-override-select'),
-      activeTargetReadout: $('active-target-readout'),
-      gattTreeContainer: $('gatt-tree-container'),
-      logContainer: $('debug-log-container'),
-      btnClearLog: $('btn-clear-log'),
-      btnCopyLog: $('btn-copy-log'),
-      manualHexForm: $('manual-hex-form'),
-      manualHexInput: $('manual-hex-input'),
+      // Desktop Bluetooth device picker & pairing modals
+      blePickerModal: $('ble-picker-modal'),
+      blePickerSubtitle: $('ble-picker-subtitle'),
+      blePickerList: $('ble-picker-list'),
+      btnBleFilterQuick: $('btn-ble-filter-quick'),
+      btnBleFilterAll: $('btn-ble-filter-all'),
+      btnBlePickerClose: $('btn-ble-picker-close'),
+      btnBlePickerCancel: $('btn-ble-picker-cancel'),
+
+      blePairingModal: $('ble-pairing-modal'),
+      blePairingMessage: $('ble-pairing-message'),
+      blePairingForm: $('ble-pairing-form'),
+      blePairingPinInput: $('ble-pairing-pin-input'),
+      btnBlePairingCancel: $('btn-ble-pairing-cancel'),
 
       toastContainer: $('toast-container'),
     };
+
+    if (desktopApi) {
+      document.documentElement.classList.add('is-desktop-app');
+      if (desktopApi.hasCustomTitlebar && els.desktopTitlebar) {
+        els.desktopTitlebar.hidden = false;
+      }
+    }
 
     const ble = new BleLedController({ throttleMs: 70, autoReconnect: true });
     const stripVisualizer = new LedStripVisualizer(els.stripContainer, 24);
@@ -655,8 +683,8 @@
         statusPill?.setAttribute('data-state', 'connecting');
       } else if (snap.isConnected) {
         els.statusText.textContent = 'Подключено';
-        const protoLabel = snap.needsManualCharacteristic
-          ? 'Ручной выбор характеристики'
+        const protoLabel = snap.isUnsupportedDevice
+          ? 'Несовместимый контроллер'
           : snap.profileMeta.shortLabel;
         els.statusMeta.textContent = `${snap.deviceName} · ${protoLabel}`;
         statusPill?.setAttribute('data-state', 'connected');
@@ -673,31 +701,11 @@
       els.btnDisconnect.hidden = !snap.isConnected;
       els.btnConnectQuick.hidden = snap.isConnected;
 
-      els.manualBanner.hidden = !snap.needsManualCharacteristic;
+      els.unsupportedBanner.hidden = !snap.isUnsupportedDevice;
 
       if (snap.isConnected) {
         els.reconnectBanner.hidden = true;
       }
-
-      els.protocolSelect.value = snap.protocolOverride;
-      if (snap.activeCharUuid) {
-        els.activeTargetReadout.textContent = `TX: ${formatUuidLabel(snap.activeCharUuid)} (${snap.profileMeta.shortLabel})`;
-      } else if (snap.isConnected) {
-        els.activeTargetReadout.textContent = 'TX: не выбрана (выберите ниже)';
-      } else {
-        els.activeTargetReadout.textContent = 'Нет активного подключения';
-      }
-
-      renderGattTree(els.gattTreeContainer, snap.servicesTree, snap.activeCharUuid, (svcUuid, charUuid) => {
-        const ok = ble.selectCharacteristic(svcUuid, charUuid);
-        if (ok) {
-          showToast(
-            els.toastContainer,
-            `Выбрана характеристика ${formatUuidLabel(charUuid)} для записи`,
-            'success'
-          );
-        }
-      });
     }
 
     /* ---------------------------------------------------------------------- */
@@ -761,15 +769,125 @@
     }
 
     /* ---------------------------------------------------------------------- */
-    /* Debug Console Accordion                                                */
+    /* Desktop Bluetooth Device Picker & Pairing Modals                       */
     /* ---------------------------------------------------------------------- */
 
-    function setDebugOpen(isOpen) {
-      state.debugOpen = Boolean(isOpen);
-      els.debugBody.hidden = !state.debugOpen;
-      els.debugToggleBtn.setAttribute('aria-expanded', String(state.debugOpen));
-      els.debugToggleBtn.closest('.debug-panel')?.classList.toggle('is-open', state.debugOpen);
-      saveState();
+    const blePicker = {
+      isOpen: false,
+      filterMode: 'quick', // 'quick' | 'all'
+      devices: [],
+      activeRequestPromise: null,
+      cancelledByUser: false,
+    };
+
+    const blePairing = {
+      isOpen: false,
+      details: null,
+    };
+
+    function refreshBlePickerUI() {
+      const isQuick = blePicker.filterMode === 'quick';
+      els.btnBleFilterQuick.classList.toggle('is-active', isQuick);
+      els.btnBleFilterQuick.setAttribute('aria-selected', String(isQuick));
+      els.btnBleFilterAll.classList.toggle('is-active', !isQuick);
+      els.btnBleFilterAll.setAttribute('aria-selected', String(!isQuick));
+
+      renderBleDeviceList(els.blePickerList, blePicker.devices, {
+        filterMode: blePicker.filterMode,
+        prefixes: QUICK_SCAN_NAME_PREFIXES,
+        onSelect: (dev) => {
+          if (!desktopApi || !blePicker.isOpen) return;
+          const label = dev.deviceName?.trim() || dev.deviceId;
+          els.blePickerSubtitle.textContent = `Подключение к «${label}»...`;
+          desktopApi.selectBluetoothDevice(dev.deviceId);
+        },
+      });
+    }
+
+    function openBlePickerModal(filterMode) {
+      blePicker.filterMode = filterMode;
+      blePicker.isOpen = true;
+      blePicker.cancelledByUser = false;
+      els.blePickerSubtitle.textContent = 'Выберите LED-ленту для подключения';
+      els.blePickerModal.hidden = false;
+      refreshBlePickerUI();
+    }
+
+    function closeBlePickerModal({ cancelScan = false } = {}) {
+      if (!blePicker.isOpen && !cancelScan) return;
+      blePicker.isOpen = false;
+      els.blePickerModal.hidden = true;
+      if (cancelScan && desktopApi) {
+        blePicker.cancelledByUser = true;
+        desktopApi.cancelBluetoothScan();
+      }
+    }
+
+    function openBlePairingModal(details) {
+      blePairing.isOpen = true;
+      blePairing.details = details || {};
+      const kind = details?.pairingKind || 'confirm';
+      const target = details?.deviceId || 'Bluetooth-устройство';
+
+      els.blePairingPinInput.value = '';
+      if (kind === 'providePin') {
+        els.blePairingMessage.textContent = `Введите PIN-код для сопряжения с ${target}:`;
+        els.blePairingPinInput.hidden = false;
+      } else if (kind === 'confirmPin') {
+        els.blePairingMessage.textContent = `Совпадает ли код ${details?.pin || ''} на устройстве ${target}?`;
+        els.blePairingPinInput.hidden = true;
+      } else {
+        els.blePairingMessage.textContent = `Подтвердить сопряжение с устройством ${target}?`;
+        els.blePairingPinInput.hidden = true;
+      }
+
+      els.blePairingModal.hidden = false;
+      if (!els.blePairingPinInput.hidden) {
+        els.blePairingPinInput.focus();
+      }
+    }
+
+    function closeBlePairingModal(response) {
+      if (!blePairing.isOpen) return;
+      blePairing.isOpen = false;
+      blePairing.details = null;
+      els.blePairingModal.hidden = true;
+      if (desktopApi) {
+        desktopApi.sendBluetoothPairingResponse(response);
+      }
+    }
+
+    async function connectWithDesktopPicker(scanAll) {
+      const targetFilter = scanAll ? 'all' : 'quick';
+      openBlePickerModal(targetFilter);
+
+      // Reuse an already-running scan if user previously closed the modal before any device appeared
+      if (blePicker.activeRequestPromise) {
+        desktopApi.resumeBluetoothScan();
+        refreshBlePickerUI();
+        return;
+      }
+
+      blePicker.devices = [];
+      refreshBlePickerUI();
+      desktopApi.beginBluetoothScan();
+
+      const reqPromise = navigator.bluetooth.requestDevice(ble.buildRequestOptions({ scanAll: true }));
+      blePicker.activeRequestPromise = reqPromise;
+
+      try {
+        const device = await reqPromise;
+        blePicker.activeRequestPromise = null;
+        closeBlePickerModal({ cancelScan: false });
+        await ble.connectToDevice(device);
+      } catch (err) {
+        blePicker.activeRequestPromise = null;
+        const wasCancelled = blePicker.cancelledByUser || err?.name === 'NotFoundError';
+        closeBlePickerModal({ cancelScan: false });
+        if (!wasCancelled) {
+          showToast(els.toastContainer, err?.message || 'Ошибка подключения Bluetooth', 'error');
+        }
+      }
     }
 
     /* ---------------------------------------------------------------------- */
@@ -853,10 +971,10 @@
         }
         showToast(
           els.toastContainer,
-          snap.needsManualCharacteristic
-            ? `Подключено к ${snap.deviceName} — выберите характеристику записи вручную`
+          snap.isUnsupportedDevice
+            ? `Подключено к ${snap.deviceName}, но характеристика управления не найдена`
             : `Подключено к ${snap.deviceName} (${snap.profileMeta.shortLabel})`,
-          snap.needsManualCharacteristic ? 'warn' : 'success'
+          snap.isUnsupportedDevice ? 'warn' : 'success'
         );
       });
 
@@ -871,21 +989,66 @@
         }
       });
 
-      ble.addEventListener('manual-required', () => {
-        setDebugOpen(true);
-        els.gattTreeContainer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (desktopApi) {
+        desktopApi.onBluetoothDevices((devices) => {
+          blePicker.devices = Array.isArray(devices) ? devices : [];
+          if (blePicker.isOpen) {
+            refreshBlePickerUI();
+          }
+        });
+
+        desktopApi.onBluetoothPairingRequest((details) => {
+          openBlePairingModal(details);
+        });
+      }
+
+      els.btnBleFilterQuick.addEventListener('click', () => {
+        blePicker.filterMode = 'quick';
+        refreshBlePickerUI();
       });
 
-      ble.addEventListener('log', (e) => {
-        const entry = e.detail;
-        if (entry.hex) {
-          state.packetCount += 1;
-          els.debugPacketBadge.textContent = `${state.packetCount} TX`;
+      els.btnBleFilterAll.addEventListener('click', () => {
+        blePicker.filterMode = 'all';
+        refreshBlePickerUI();
+      });
+
+      els.btnBlePickerClose.addEventListener('click', () => closeBlePickerModal({ cancelScan: true }));
+      els.btnBlePickerCancel.addEventListener('click', () => closeBlePickerModal({ cancelScan: true }));
+      els.blePickerModal.addEventListener('click', (e) => {
+        if (e.target === els.blePickerModal) {
+          closeBlePickerModal({ cancelScan: true });
         }
-        appendLogEntry(els.logContainer, entry);
+      });
+
+      els.blePairingForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const kind = blePairing.details?.pairingKind;
+        if (kind === 'providePin') {
+          const pin = els.blePairingPinInput.value.trim();
+          closeBlePairingModal(pin ? { confirmed: true, pin } : { confirmed: false });
+        } else {
+          closeBlePairingModal({ confirmed: true });
+        }
+      });
+
+      els.btnBlePairingCancel.addEventListener('click', () => {
+        closeBlePairingModal({ confirmed: false });
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (blePairing.isOpen) {
+          closeBlePairingModal({ confirmed: false });
+        } else if (blePicker.isOpen) {
+          closeBlePickerModal({ cancelScan: true });
+        }
       });
 
       const handleConnect = async (scanAll) => {
+        if (desktopApi) {
+          await connectWithDesktopPicker(scanAll);
+          return;
+        }
         try {
           await ble.connect({ scanAll });
         } catch (err) {
@@ -909,11 +1072,6 @@
 
       els.btnDismissReconnect.addEventListener('click', () => {
         els.reconnectBanner.hidden = true;
-      });
-
-      els.btnOpenManualDebug.addEventListener('click', () => {
-        setDebugOpen(true);
-        els.gattTreeContainer.scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
 
       // Power Button
@@ -1258,55 +1416,6 @@
       });
 
       els.btnTimerCancel.addEventListener('click', () => cancelSleepTimer());
-
-      // Debug Console
-      els.debugToggleBtn.addEventListener('click', () => setDebugOpen(!state.debugOpen));
-
-      els.protocolSelect.addEventListener('change', () => {
-        ble.setProtocolOverride(els.protocolSelect.value);
-        dualLoop.lastBleKey = '';
-        if (state.mode === 'effect' && state.power) {
-          prepareBleForDualEffect();
-        }
-      });
-
-      els.btnClearLog.addEventListener('click', () => {
-        state.packetCount = 0;
-        els.debugPacketBadge.textContent = '0 TX';
-        els.logContainer.innerHTML =
-          '<div class="debug-empty">Лог очищен. Отправьте команду для просмотра HEX-пакетов.</div>';
-      });
-
-      els.btnCopyLog.addEventListener('click', async () => {
-        const lines = Array.from(els.logContainer.querySelectorAll('.log-row'))
-          .map((row) => row.textContent.replace(/\s+/g, ' ').trim())
-          .join('\n');
-        if (!lines) {
-          showToast(els.toastContainer, 'Лог пуст', 'info', 2000);
-          return;
-        }
-        try {
-          await navigator.clipboard.writeText(lines);
-          showToast(els.toastContainer, 'Лог пакетов скопирован в буфер обмена', 'success');
-        } catch {
-          showToast(els.toastContainer, 'Не удалось скопировать лог', 'warn');
-        }
-      });
-
-      els.manualHexForm.addEventListener('submit', async (e) => {
-        e.preventDefault();
-        if (!ble.isConnected) {
-          showToast(els.toastContainer, 'Сначала подключите Bluetooth-контроллер', 'warn');
-          return;
-        }
-        try {
-          const bytes = parseHexString(els.manualHexInput.value);
-          await ble.sendImmediate(bytes, 'MANUAL HEX');
-          showToast(els.toastContainer, `Отправлено ${bytes.length} байт`, 'success', 2000);
-        } catch (err) {
-          showToast(els.toastContainer, err?.message || 'Ошибка отправки HEX', 'error');
-        }
-      });
     }
 
     const compat = checkWebBluetoothSupport();
@@ -1326,7 +1435,6 @@
     refreshFavoriteEffectsUI();
     updateBleUI(ble.getSnapshot());
     updateTimerDisplay();
-    setDebugOpen(state.debugOpen);
   }
 
   if (document.readyState === 'loading') {

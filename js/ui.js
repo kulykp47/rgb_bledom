@@ -8,7 +8,6 @@
   'use strict';
 
   const ns = (root.RgbBledom = root.RgbBledom || {});
-  const { formatUuidLabel } = ns.protocols;
 
   const DEFAULT_PRESETS = [
     { id: 'warm-white', name: 'Тёплый белый', r: 255, g: 214, b: 153 },
@@ -459,118 +458,72 @@
     container.appendChild(frag);
   }
 
-  function renderGattTree(container, servicesTree, activeCharUuid, onSelectChar) {
+  function isLedControllerName(name, prefixes) {
+    if (!name) return false;
+    const upper = String(name).trim().toUpperCase();
+    return prefixes.some((prefix) => upper.startsWith(String(prefix).toUpperCase()));
+  }
+
+  function renderBleDeviceList(container, devices, { filterMode = 'quick', prefixes = [], onSelect } = {}) {
     container.innerHTML = '';
 
-    if (!servicesTree || servicesTree.length === 0) {
-      container.innerHTML =
-        '<div class="debug-empty">Подключите Bluetooth-контроллер, чтобы увидеть дерево GATT-сервисов и характеристик.</div>';
+    const list = Array.isArray(devices) ? devices : [];
+    const matched = list.filter((d) => isLedControllerName(d.deviceName, prefixes));
+    const visible = filterMode === 'quick' ? matched : list;
+
+    if (visible.length === 0) {
+      const hiddenCount = filterMode === 'quick' ? list.length : 0;
+      const hint =
+        hiddenCount > 0
+          ? `LED-контроллеры пока не найдены, но рядом обнаружено ${hiddenCount} др. BLE-устройств. Нажмите «Все BLE» выше, чтобы увидеть полный список.`
+          : 'Поиск ближайших Bluetooth-устройств... Убедитесь, что питание ленты включено, а Bluetooth на ПК активен.';
+      container.innerHTML = `<div class="ble-picker-empty">${escapeHtml(hint)}</div>`;
       return;
     }
 
+    const sorted = [...visible].sort((a, b) => {
+      const aLed = isLedControllerName(a.deviceName, prefixes) ? 1 : 0;
+      const bLed = isLedControllerName(b.deviceName, prefixes) ? 1 : 0;
+      if (aLed !== bLed) return bLed - aLed;
+      const aHasName = a.deviceName ? 1 : 0;
+      const bHasName = b.deviceName ? 1 : 0;
+      if (aHasName !== bHasName) return bHasName - aHasName;
+      return String(a.deviceName || a.deviceId).localeCompare(String(b.deviceName || b.deviceId));
+    });
+
     const frag = document.createDocumentFragment();
+    for (const dev of sorted) {
+      const isLed = isLedControllerName(dev.deviceName, prefixes);
+      const displayName = dev.deviceName?.trim() || 'Безымянное BLE-устройство';
+      const shortId = String(dev.deviceId || '').slice(0, 24);
 
-    for (const svc of servicesTree) {
-      const svcEl = document.createElement('div');
-      svcEl.className = 'gatt-service';
-
-      const header = document.createElement('div');
-      header.className = 'gatt-service-header';
-      header.innerHTML = `
-        <span class="gatt-kind">SERVICE</span>
-        <code class="gatt-uuid-short">${escapeHtml(formatUuidLabel(svc.uuid))}</code>
-        <code class="gatt-uuid-full">${escapeHtml(svc.uuid)}</code>
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `ble-device-item${isLed ? ' is-led' : ''}`;
+      btn.innerHTML = `
+        <span class="ble-device-icon" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+            <path d="M7 7L17 17L12 22V2L17 7L7 17" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span class="ble-device-info">
+          <span class="ble-device-name-row">
+            <span class="ble-device-name">${escapeHtml(displayName)}</span>
+            ${isLed ? '<span class="ble-device-badge">LED</span>' : ''}
+          </span>
+          <code class="ble-device-id">${escapeHtml(shortId)}</code>
+        </span>
+        <span class="ble-device-action">Выбрать</span>
       `;
-      svcEl.appendChild(header);
-
-      const list = document.createElement('div');
-      list.className = 'gatt-char-list';
-
-      if (svc.characteristics.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = 'gatt-char-empty';
-        empty.textContent = 'Нет доступных характеристик';
-        list.appendChild(empty);
-      }
-
-      for (const ch of svc.characteristics) {
-        const writable = ch.properties.write || ch.properties.writeWithoutResponse;
-        const isSelected = activeCharUuid === ch.uuid;
-
-        const row = document.createElement('div');
-        row.className = `gatt-char${writable ? ' is-writable' : ''}${isSelected ? ' is-selected' : ''}`;
-
-        const propBadges = ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate']
-          .filter((p) => ch.properties[p])
-          .map((p) => {
-            const shortName = p === 'writeWithoutResponse' ? 'writeNoResp' : p;
-            return `<span class="prop-badge prop-${p}">${shortName}</span>`;
-          })
-          .join('');
-
-        row.innerHTML = `
-          <div class="gatt-char-main">
-            <code class="gatt-uuid-short">${escapeHtml(formatUuidLabel(ch.uuid))}</code>
-            <div class="gatt-props">${propBadges || '<span class="prop-badge">none</span>'}</div>
-          </div>
-          <div class="gatt-char-actions">
-            ${
-              writable
-                ? `<button type="button" class="btn-mini${isSelected ? ' is-active' : ''}" data-select-char>
-                     ${isSelected ? 'Активна (TX)' : 'Выбрать для записи'}
-                   </button>`
-                : '<span class="gatt-ro-hint">только чтение</span>'
-            }
-          </div>
-        `;
-
-        const selectBtn = row.querySelector('[data-select-char]');
-        if (selectBtn) {
-          selectBtn.addEventListener('click', () => onSelectChar(svc.uuid, ch.uuid));
+      btn.addEventListener('click', () => {
+        if (typeof onSelect === 'function') {
+          onSelect(dev);
         }
-
-        list.appendChild(row);
-      }
-
-      svcEl.appendChild(list);
-      frag.appendChild(svcEl);
+      });
+      frag.appendChild(btn);
     }
 
     container.appendChild(frag);
-  }
-
-  function appendLogEntry(container, entry, maxEntries = 120) {
-    const placeholder = container.querySelector('.debug-empty');
-    if (placeholder) placeholder.remove();
-
-    const row = document.createElement('div');
-    row.className = `log-row log-${entry.level || 'sys'}`;
-
-    const ts = formatTimestamp(entry.timestamp || new Date());
-    const badge = (entry.level || 'sys').toUpperCase();
-
-    let detailHtml = `<span class="log-msg">${escapeHtml(entry.message || '')}</span>`;
-    if (entry.hex) {
-      const metaBits = [entry.charUuid, entry.method, entry.profile].filter(Boolean).join(' • ');
-      detailHtml += ` <code class="log-hex">${escapeHtml(entry.hex)}</code>`;
-      if (metaBits) {
-        detailHtml += ` <span class="log-meta">(${escapeHtml(metaBits)})</span>`;
-      }
-    }
-
-    row.innerHTML = `
-      <span class="log-time">${ts}</span>
-      <span class="log-badge">${badge}</span>
-      <span class="log-body">${detailHtml}</span>
-    `;
-
-    container.appendChild(row);
-
-    while (container.children.length > maxEntries) {
-      container.removeChild(container.firstChild);
-    }
-
-    container.scrollTop = container.scrollHeight;
   }
 
   function showToast(container, message, type = 'info', durationMs = 3400) {
@@ -598,13 +551,6 @@
     return hrs > 0 ? `${pad(hrs)}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
   }
 
-  function formatTimestamp(date) {
-    const d = date instanceof Date ? date : new Date(date);
-    const pad2 = (n) => String(n).padStart(2, '0');
-    const pad3 = (n) => String(n).padStart(3, '0');
-    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}.${pad3(d.getMilliseconds())}`;
-  }
-
   function escapeHtml(str) {
     return String(str)
       .replace(/&/g, '&amp;')
@@ -625,8 +571,7 @@
     LedStripVisualizer,
     renderPresets,
     renderFavoriteEffects,
-    renderGattTree,
-    appendLogEntry,
+    renderBleDeviceList,
     showToast,
     formatCountdown,
   };

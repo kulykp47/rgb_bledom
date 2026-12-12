@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Веб-пульт для управления Bluetooth RGB LED-лентами (LEDBLE, Triones, ELK-BLEDOM, MELK) напрямую из браузера через Web Bluetooth API."
+      content="Портативное приложение и веб-пульт для управления Bluetooth RGB LED-лентами (LEDBLE, Triones, ELK-BLEDOM, MELK)."
     />
     <meta name="theme-color" content="#08090d" />
-    <title>RGB BLEDOM — Web Bluetooth пульт для LED-ленты</title>
+    <title>RGB BLEDOM — Bluetooth пульт для LED-ленты</title>
+    <link rel="icon" type="image/png" href="./assets/icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -18,6 +19,15 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
+    <!-- Desktop Window Titlebar (visible only in the Windows portable app) -->
+    <div id="desktop-titlebar" class="desktop-titlebar" hidden>
+      <div class="desktop-titlebar-drag">
+        <span class="desktop-titlebar-dot" aria-hidden="true"></span>
+        <span class="desktop-titlebar-title">RGB BLEDOM</span>
+        <span class="desktop-titlebar-tag">Portable</span>
+      </div>
+    </div>
+
     <!-- Dynamic Ambient LED Glow Layer -->
     <div class="ambient-backdrop" aria-hidden="true"></div>
 
@@ -45,7 +55,7 @@
           </div>
           <div class="brand-text">
             <h1>RGB BLEDOM</h1>
-            <p class="brand-subtitle">Web Bluetooth LED-контроллер</p>
+            <p class="brand-subtitle">Bluetooth LED-контроллер</p>
           </div>
         </div>
 
@@ -143,8 +153,8 @@
         </div>
       </section>
 
-      <!-- Manual Characteristic Fallback Banner -->
-      <section id="manual-banner" class="alert-banner alert-warn glass-panel" role="alert" hidden>
+      <!-- Unsupported BLE Controller Banner -->
+      <section id="unsupported-banner" class="alert-banner alert-warn glass-panel" role="alert" hidden>
         <div class="alert-icon" aria-hidden="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
             <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.9" />
@@ -152,16 +162,11 @@
           </svg>
         </div>
         <div class="alert-content">
-          <strong>Нестандартный BLE-контроллер</strong>
+          <strong>Несовместимый BLE-контроллер</strong>
           <p>
-            Ни Профиль A (LEDBLE / Triones), ни Профиль B (ELK-BLEDOM) не обнаружены автоматически.
-            Выберите характеристику для записи вручную в панели отладки.
+            На выбранном устройстве не найдена характеристика для управления светодиодной лентой.
+            Убедитесь, что выбрана именно RGB-лента (LEDBLE, Triones, ELK-BLEDOM, MELK).
           </p>
-        </div>
-        <div class="alert-actions">
-          <button id="btn-open-manual-debug" type="button" class="btn btn-secondary btn-sm">
-            Открыть GATT-дерево
-          </button>
         </div>
       </section>
 
@@ -566,87 +571,88 @@
         </div>
       </main>
 
-      <!-- Collapsible BLE Debug Console -->
-      <section class="debug-panel glass-panel" aria-labelledby="heading-debug">
-        <button
-          id="debug-toggle-btn"
-          type="button"
-          class="debug-accordion-header"
-          aria-expanded="false"
-          aria-controls="debug-body"
-        >
-          <div class="debug-header-left">
-            <svg class="debug-chevron" width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path
-                d="M6 9L12 15L18 9"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-            </svg>
-            <h2 id="heading-debug">Консоль отладки BLE (GATT &amp; HEX)</h2>
-          </div>
-          <div class="debug-header-right">
-            <code id="active-target-readout" class="debug-target-chip">Нет активного подключения</code>
-            <span id="debug-packet-badge" class="debug-packet-badge">0 TX</span>
-          </div>
-        </button>
+    </div>
 
-        <div id="debug-body" class="debug-body" hidden>
-          <div class="debug-toolbar">
-            <div class="debug-protocol-picker">
-              <label for="protocol-override-select">Протокол пакетов:</label>
-              <select id="protocol-override-select" class="select-input">
-                <option value="auto">Автоопределение (Auto)</option>
-                <option value="triones">Профиль A — LEDBLE / Triones (0x56 / 0xCC)</option>
-                <option value="elk-bledom">Профиль B — ELK-BLEDOM (0x7E ... 0xEF)</option>
-              </select>
-            </div>
-            <div class="debug-log-actions">
-              <button id="btn-copy-log" type="button" class="btn btn-ghost btn-sm">Копировать лог</button>
-              <button id="btn-clear-log" type="button" class="btn btn-ghost btn-sm">Очистить</button>
+    <!-- Desktop Bluetooth Device Picker Modal (used in Windows portable app) -->
+    <div id="ble-picker-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ble-picker-title" hidden>
+      <div class="modal-card glass-panel">
+        <div class="modal-header">
+          <div class="modal-title-wrap">
+            <span class="ble-scan-spinner" aria-hidden="true"></span>
+            <div>
+              <h2 id="ble-picker-title">Поиск Bluetooth-устройств</h2>
+              <p id="ble-picker-subtitle" class="modal-subtitle">Выберите LED-ленту для подключения</p>
             </div>
           </div>
+          <button
+            id="btn-ble-picker-close"
+            type="button"
+            class="btn-icon"
+            aria-label="Закрыть поиск устройств"
+            title="Отмена"
+          >
+            ✕
+          </button>
+        </div>
 
-          <div class="debug-columns">
-            <!-- GATT Tree -->
-            <div class="debug-box">
-              <div class="debug-box-header">
-                <h3>GATT Services &amp; Characteristics</h3>
-                <span class="debug-box-hint">Нажмите «Выбрать» для смены TX-характеристики</span>
-              </div>
-              <div id="gatt-tree-container" class="gatt-tree-container"></div>
-            </div>
+        <div class="ble-picker-tabs" role="tablist" aria-label="Фильтр устройств Bluetooth">
+          <button
+            id="btn-ble-filter-quick"
+            type="button"
+            class="ble-filter-tab is-active"
+            role="tab"
+            aria-selected="true"
+          >
+            LED-ленты
+          </button>
+          <button
+            id="btn-ble-filter-all"
+            type="button"
+            class="ble-filter-tab"
+            role="tab"
+            aria-selected="false"
+          >
+            Все BLE
+          </button>
+        </div>
 
-            <!-- Packet Log & Manual HEX Sender -->
-            <div class="debug-box">
-              <div class="debug-box-header">
-                <h3>Лог HEX-пакетов</h3>
-                <span class="debug-box-hint">Троттлинг 70 мс + очередь GATT</span>
-              </div>
-              <div id="debug-log-container" class="debug-log-container" role="log" aria-live="off">
-                <div class="debug-empty">
-                  Лог пуст. Подключите Bluetooth-контроллер для просмотра отправляемых пакетов.
-                </div>
-              </div>
+        <div id="ble-picker-list" class="ble-picker-list" role="list"></div>
 
-              <form id="manual-hex-form" class="manual-hex-form">
-                <label class="sr-only" for="manual-hex-input">Произвольный HEX-пакет</label>
-                <input
-                  id="manual-hex-input"
-                  type="text"
-                  class="text-input mono-input"
-                  placeholder="Произвольный HEX, напр.: CC 23 33 или 7E 00 04 F0 00 01 FF 00 EF"
-                  spellcheck="false"
-                  autocomplete="off"
-                />
-                <button type="submit" class="btn btn-primary btn-sm">Отправить HEX</button>
-              </form>
-            </div>
+        <div class="modal-footer">
+          <span class="modal-footer-hint">Список обновляется автоматически</span>
+          <button id="btn-ble-picker-cancel" type="button" class="btn btn-secondary btn-sm">
+            Отмена
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Desktop Bluetooth Pairing Modal -->
+    <div id="ble-pairing-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ble-pairing-title" hidden>
+      <div class="modal-card modal-card-sm glass-panel">
+        <div class="modal-header">
+          <div>
+            <h2 id="ble-pairing-title">Сопряжение Bluetooth</h2>
+            <p id="ble-pairing-message" class="modal-subtitle">Подтвердите подключение устройства</p>
           </div>
         </div>
-      </section>
+        <form id="ble-pairing-form" class="ble-pairing-form">
+          <input
+            id="ble-pairing-pin-input"
+            type="text"
+            class="text-input mono-input"
+            placeholder="Введите PIN-код"
+            autocomplete="off"
+            hidden
+          />
+          <div class="modal-footer">
+            <button id="btn-ble-pairing-cancel" type="button" class="btn btn-secondary btn-sm">
+              Отмена
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm">Подтвердить</button>
+          </div>
+        </form>
+      </div>
     </div>
 
     <!-- Toast Notifications -->

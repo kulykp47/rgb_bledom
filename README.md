@@ -1,7 +1,7 @@
-# RGB BLEDOM — Web Bluetooth RGB LED Controller
+# RGB BLEDOM — Portable Windows App & Web Bluetooth RGB LED Controller
 
-[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-22d37a?style=flat-square)](./index.html)
-[![Vanilla JS](https://img.shields.io/badge/JavaScript-ES%20Modules-f7df1e?style=flat-square&logo=javascript&logoColor=000)](./js/app.js)
+[![Windows Portable](https://img.shields.io/badge/Windows-Portable%20.exe-0078d4?style=flat-square&logo=windows&logoColor=fff)](#windows-портативное-приложение-без-установки)
+[![Electron](https://img.shields.io/badge/Desktop-Electron-47848f?style=flat-square&logo=electron&logoColor=fff)](./electron/main.js)
 [![Web Bluetooth API](https://img.shields.io/badge/API-Web%20Bluetooth-0082fc?style=flat-square&logo=bluetooth&logoColor=fff)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Bluetooth_API)
 
 **[Русский](#русский) · [English](#english)**
@@ -10,16 +10,19 @@
 
 ## Русский
 
-Лёгкое веб-приложение на чистом **HTML, CSS и Vanilla JavaScript (ES Modules)** без фреймворков и сборщиков для управления Bluetooth RGB LED-лентами на контроллерах **LEDBLE**, **Triones**, **ELK-BLEDOM**, **MELK** и совместимых BLE-контроллерах напрямую из браузера через **Web Bluetooth API**.
+Портативное настольное приложение для **Windows (без установки)** и лёгкое веб-приложение для управления Bluetooth RGB LED-лентами на контроллерах **LEDBLE**, **Triones**, **ELK-BLEDOM**, **MELK** и совместимых BLE-контроллерах.
 
 ### Возможности
 
+- **Портативное приложение для Windows (без установки):**
+  - Запускается напрямую из одного файла **`RGB-BLEDOM-Portable-*.exe`** (или из распакованной папки **`RGB-BLEDOM-Portable-*-win-x64.zip`**) — не требует установщика, прав администратора и не засоряет реестр.
+  - Все настройки (цвет, яркость, 8 пресетов, избранные эффекты, калибровка RGB и размер окна) автоматически сохраняются в портативный файл **`rgb-bledom-settings.json`** рядом с `.exe` — приложение можно переносить между папками и флешками.
+  - Тёмное оформление окна, встроенный поиск BLE-устройств с быстрым переключением **«LED-ленты / Все BLE»**, без консоли отладки и без троттлинга в свёрнутом состоянии (динамический цикл двух цветов работает плавно даже при свёрнутом окне).
 - **Два режима поиска BLE-устройств:**
   - **Быстрый поиск** по популярным префиксам (`LEDBLE`, `Triones`, `ELK-BLEDOM`, `MELK`, `QHM`, `LED`).
-  - **Все BLE** (`acceptAllDevices: true`) для недорогих контроллеров с нестандартными именами.
+  - **Все BLE** для контроллеров с нестандартными именами.
 - **Автоопределение протокола после подключения:**
-  - Автоматическое сканирование GATT-сервисов и выбор профиля **LEDBLE / Triones** или **ELK-BLEDOM**.
-  - **Ручной fallback-режим** — если стандартный профиль не найден, открывается дерево GATT-характеристик для выбора любой характеристики с поддержкой записи.
+  - Автоматическое сканирование GATT-сервисов и выбор профиля **LEDBLE / Triones**, **ELK-BLEDOM** или совместимой характеристики записи.
 - **Надёжная передача пакетов:**
   - Сериализованная очередь записи GATT + троттлинг **70 мс** (leading + trailing edge) с гарантированной доставкой финального значения при движении по цветовому кругу и ползункам.
   - Автоматический выбор `writeValueWithoutResponse()` с фолбэком на `writeValueWithResponse()` / `writeValue()`.
@@ -28,16 +31,40 @@
   - Кнопка питания с динамическим свечением в цвет текущей ленты.
   - Плавный интерактивный **Color Wheel на `<canvas>`** (поддержка мыши и touch-жестов) + редактируемый HEX и RGB-индикатор.
   - Регулировка яркости (1–100%).
-  - **8 быстрых пресетов** с возможностью перезаписать любой пресет текущим цветом (сохранение в `localStorage`).
+  - **8 быстрых пресетов** с возможностью перезаписать любой пресет текущим цветом.
   - **Динамический цикл двух цветов (Цвет 1 ⇄ Цвет 2):** плавный зацикленный переход от первого цвета ко второму и обратно с отдельной яркостью (1–100%) для каждого цвета (яркость плавно меняется синхронно с цветом), регулировкой скорости и кнопкой «С круга».
-  - **Избранные пользовательские эффекты:** сохраняйте свои наборы (Цвет 1, Цвет 2, обе яркости и скорость) в `localStorage`. Нажатие на избранный эффект загружает его настройки в редактор **без немедленного запуска**, чтобы вы могли при желании скорректировать параметры и запустить кнопкой «Запустить».
+  - **Избранные пользовательские эффекты:** сохраняйте свои наборы (Цвет 1, Цвет 2, обе яркости и скорость). Нажатие на избранный эффект загружает его настройки в редактор **без немедленного запуска**, чтобы вы могли при желании скорректировать параметры и запустить кнопкой «Запустить».
 - **Калибровка и таймер сна:**
-  - Переключение порядка каналов (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) с сохранением в `localStorage`.
+  - Переключение порядка каналов (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) с автоматическим сохранением.
   - Таймер автовыключения (`15 / 30 / 60 мин` + произвольное время до 720 мин) с обратным отсчётом в шапке и карточке таймера.
-- **Сворачиваемая консоль отладки BLE (GATT & HEX):**
-  - Интерактивное дерево всех GATT Services и Characteristics с их флагами (`read`, `write`, `writeWithoutResponse`, `notify`, `indicate`).
-  - Лог отправленных HEX-пакетов с временными метками (копирование и очистка).
-  - Ручная отправка произвольных HEX-пакетов (например, `CC 23 33`).
+
+### Windows: портативное приложение (без установки)
+
+#### Готовая сборка
+1. Скачайте из **Releases** (или артефактов **GitHub Actions → Build Windows Portable App**) один из вариантов:
+   - **`RGB-BLEDOM-Portable-*-x64.exe`** — один портативный файл `.exe`, запускается двойным кликом без установки.
+   - **`RGB-BLEDOM-Portable-*-win-x64.zip`** — портативная папка без самораспаковки (распакуйте куда угодно и запускайте `RGB BLEDOM.exe` мгновенно).
+2. Запустите приложение и нажмите **«Подключить»** (убедитесь, что Bluetooth на ПК включён).
+
+#### Локальная сборка из исходников
+```bash
+npm install
+npm run build:win
+```
+Готовые портативные файлы появятся в папке `dist/`:
+- `dist/RGB-BLEDOM-Portable-<version>-x64.exe`
+- `dist/RGB-BLEDOM-Portable-<version>-win-x64.zip`
+
+Для запуска в режиме разработки:
+```bash
+npm start
+```
+
+### Запуск в браузере (альтернатива)
+
+Приложение по-прежнему работает напрямую в браузере **без локального сервера**:
+1. Скачайте исходники и распакуйте архив.
+2. Откройте файл **`index.html`** двойным кликом в **Google Chrome, Microsoft Edge, Brave или Opera**.
 
 ### Поддерживаемые протоколы BLE
 
@@ -53,7 +80,6 @@
 | Включить | `CC 23 33` | Питание ON |
 | Выключить | `CC 24 33` | Питание OFF |
 | Статический цвет | `56 R G B 00 F0 AA` | Яркость применяется программным масштабированием `R, G, B` |
-| Встроенный режим | `BB MODE SPEED 44` | `MODE`: `0x25..0x38`, `SPEED`: `0x01` (быстро) .. `0x1F` (медленно) |
 
 #### Профиль B — ELK-BLEDOM
 
@@ -66,144 +92,93 @@
 | Выключить | `7E 00 04 00 00 00 FF 00 EF` | Питание OFF |
 | Статический цвет | `7E 00 05 03 R G B 00 EF` | Порядок каналов учитывается автоматически |
 | Яркость | `7E 00 01 VAL 00 00 00 00 EF` | `VAL`: `0x00..0x64` (0–100%) |
-| Встроенный режим | `7E 00 03 MODE 03 00 00 00 EF` | `MODE`: `0x87..0x9C` |
-| Скорость эффекта | `7E 00 02 VAL 00 00 00 00 EF` | `VAL`: `0x00..0x64` (0–100%) |
 
 ### Архитектура проекта
 
 ```text
 rgb_bledom/
-├── index.html          # Семантическая разметка приложения
-├── styles.css          # Mobile-first тёмная тема, glassmorphism, динамическая подсветка
+├── index.html                        # Разметка интерфейса и модального выбора BLE
+├── styles.css                        # Тёмная тема glassmorphism, динамическая подсветка
 ├── js/
-│   ├── protocols.js    # Протоколы BLE (Triones / ELK-BLEDOM), перестановка RGB, HEX-парсер
-│   ├── ble.js          # Класс BleLedController (Web Bluetooth, очередь, троттлинг)
-│   ├── ui.js           # Canvas ColorWheel, индикатор ленты, рендер GATT-дерева и логов
-│   └── app.js          # Координация состояния, localStorage, таймер и обработчики UI
+│   ├── protocols.js                  # Протоколы BLE (Triones / ELK-BLEDOM), перестановка RGB
+│   ├── ble.js                        # Класс BleLedController (Web Bluetooth, очередь, троттлинг)
+│   ├── ui.js                         # Canvas ColorWheel, индикатор ленты, список BLE-устройств
+│   └── app.js                        # Состояние, портативное сохранение настроек, эффекты, таймер
+├── electron/
+│   ├── main.js                       # Главный процесс Electron, портативные настройки, BLE-поиск
+│   └── preload.js                    # Безопасный IPC-мост (contextBridge)
+├── assets/
+│   ├── icon.ico                      # Мультиразрешенная иконка Windows (.ico)
+│   └── icon.png                      # Иконка приложения (512×512 PNG)
+├── .github/workflows/
+│   └── build-windows.yml             # Автосборка Windows Portable (.exe и .zip)
+├── package.json                      # Конфигурация Electron и electron-builder
 └── README.md
 ```
 
-### Быстрый запуск
-
-Локальный сервер **не требуется** — скрипты подключаются без CORS-ограничений и работают напрямую из папки:
-
-1. Скачайте последний релиз (`Source code (zip)`) и распакуйте архив.
-2. Просто откройте файл **`index.html`** двойным кликом в **Google Chrome, Microsoft Edge, Brave или Opera**.
-
-*(При желании приложение также можно открыть через `http://localhost:8080` или опубликовать через **GitHub Pages**: `Settings → Pages → Deploy from a branch: main / root`.)*
-
-### Совместимость браузеров
-
-| Браузер / Платформа | Поддержка Web Bluetooth | Примечание |
-| --- | --- | --- |
-| Chrome / Edge / Brave / Opera (Windows, macOS, Linux, Android) | Полная | Рекомендуемая среда |
-| Chrome на Linux | Может требовать флаг | `chrome://flags/#enable-experimental-web-platform-features` |
-| Safari (macOS / iOS) | Нет | Web Bluetooth не поддерживается Safari |
-| Firefox | Нет | Web Bluetooth не поддерживается Firefox |
-
 ### Решение частых проблем
 
-- **Контроллер не находится через «Подключить»:** нажмите **«Все BLE»**, чтобы увидеть устройства с нестандартными именами.
+- **Контроллер не находится через «Подключить»:** переключитесь на вкладку **«Все BLE»** в окне выбора устройств (или нажмите кнопку **«Все BLE»** в шапке), чтобы увидеть устройства с нестандартными именами.
 - **Перепутаны цвета (например, красный светится зелёным):** откройте блок **«Калибровка RGB»** и переключите порядок каналов (`GRB`, `BRG`, `BGR` и др.).
-- **Неизвестный контроллер подключился, но не реагирует:** разверните **«Консоль отладки BLE»**, выберите другую характеристику с флагом `write` / `writeNoResp`, попробуйте переключить профиль пакетов или отправьте тестовый HEX-пакет вручную.
 
 ---
 
 ## English
 
-A zero-dependency web application built with pure **HTML, CSS, and Vanilla JavaScript (ES Modules)** for controlling Bluetooth RGB LED strips (**LEDBLE**, **Triones**, **ELK-BLEDOM**, **MELK**, and compatible BLE controllers) directly from the browser via the **Web Bluetooth API**.
+A **portable Windows desktop application (no installation required)** and lightweight web controller for Bluetooth RGB LED strips (**LEDBLE**, **Triones**, **ELK-BLEDOM**, **MELK**, and compatible BLE controllers).
 
 ### Features
 
+- **Portable Windows Desktop App (Zero-Install):**
+  - Runs directly from a single **`RGB-BLEDOM-Portable-*.exe`** executable (or extracted **`RGB-BLEDOM-Portable-*-win-x64.zip`** folder) — no installer wizard, no admin rights, no Registry entries.
+  - All user settings (color, brightness, 8 quick presets, favorite effects, RGB channel order, and window bounds) are persisted portably in **`rgb-bledom-settings.json`** right next to the `.exe`.
+  - Native dark frameless titlebar, built-in BLE device picker modal with instant **LED Strips / All BLE** filter tabs, no debug console, and `backgroundThrottling: false` so two-color animations keep running smoothly even when minimized.
 - **Dual BLE Device Discovery:**
   - **Quick Scan** filtered by common controller prefixes (`LEDBLE`, `Triones`, `ELK-BLEDOM`, `MELK`, `QHM`, `LED`).
-  - **All BLE Devices** (`acceptAllDevices: true`) for inexpensive generic controllers with non-standard advertising names.
+  - **All BLE Devices** for generic controllers with non-standard advertising names.
 - **Automatic Protocol Detection:**
-  - Automatically inspects GATT primary services and selects either **Profile A (LEDBLE / Triones)** or **Profile B (ELK-BLEDOM)**.
-  - **Manual Fallback Mode** — if no known profile matches, opens the GATT tree so you can manually choose any writable characteristic for debugging.
+  - Automatically inspects GATT primary services and selects **Profile A (LEDBLE / Triones)**, **Profile B (ELK-BLEDOM)**, or a fallback writable characteristic.
 - **Reliable Packet Delivery:**
-  - Serialized GATT write queue + **70 ms** leading/trailing throttling to prevent BLE buffer overflows while guaranteeing final values are always delivered.
+  - Serialized GATT write queue + **70 ms** leading/trailing throttling to prevent BLE buffer overflows while guaranteeing final values are delivered.
   - Uses `writeValueWithoutResponse()` when supported, with automatic fallback to `writeValueWithResponse()` / `writeValue()`.
   - Handles `gattserverdisconnected` events with gentle auto-reconnect and a one-click Quick Reconnect bar.
 - **Lighting Controls & Dynamic Effects:**
   - Power toggle button with dynamic glow matching the active strip color.
   - Smooth interactive **`<canvas>` Color Wheel** (mouse & touch via Pointer Events) with editable HEX input and live RGB readout.
-  - Brightness slider (1–100%).
-  - **8 Quick Presets** — apply instantly or overwrite any preset with the current color (persisted in `localStorage`).
-  - **Two-Color Dynamic Loop (Color 1 ⇄ Color 2):** smooth continuous ping-pong transition between two custom colors with independent per-color brightness (1–100%) that smoothly interpolates alongside the color, speed control, and "From Wheel" quick-copy.
-  - **Favorite Custom Effects:** save your favorite two-color setups (Color 1, Color 2, both brightness levels, and speed) in `localStorage`. Clicking a saved favorite loads its settings into the editor **without auto-starting**, so you can fine-tune parameters before pressing Start.
+  - Brightness slider (1–100%) and **8 Quick Presets** with overwrite & reset support.
+  - **Two-Color Dynamic Loop (Color 1 ⇄ Color 2):** smooth continuous ping-pong transition between two custom colors with independent per-color brightness (1–100%) interpolated alongside color, speed control, and "From Wheel" quick-copy.
+  - **Favorite Custom Effects:** save your favorite two-color setups. Clicking a saved favorite loads its settings into the editor **without auto-starting**, so you can fine-tune parameters before pressing Start.
 - **RGB Calibration & Sleep Timer:**
-  - Switchable channel order (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`) persisted in `localStorage`.
+  - Switchable channel order (`RGB`, `RBG`, `GRB`, `GBR`, `BRG`, `BGR`).
   - Auto-off sleep timer (`15 / 30 / 60 min` + custom duration up to 720 min) with live countdown.
-- **Collapsible BLE Debug Console (GATT & HEX):**
-  - Interactive GATT Services & Characteristics explorer with property badges (`read`, `write`, `writeWithoutResponse`, `notify`, `indicate`).
-  - Timestamped HEX packet log with copy & clear actions.
-  - Manual raw HEX packet sender (e.g. `CC 23 33`).
 
-### Supported BLE Protocols
+### Portable Windows App (No Installation)
 
-`optionalServices` requests both 16-bit and full 128-bit UUIDs for `0xffe5`, `0xffd5`, `0xfff0`, `0xffe0`, and `0xae00`.
+#### Prebuilt Releases
+1. Download either package from **GitHub Releases** (or **GitHub Actions → Build Windows Portable App** artifacts):
+   - **`RGB-BLEDOM-Portable-*-x64.exe`** — single self-contained portable executable.
+   - **`RGB-BLEDOM-Portable-*-win-x64.zip`** — unpacked portable folder (extract anywhere and launch `RGB BLEDOM.exe` instantly).
+2. Launch the app and click **Connect** (make sure Windows Bluetooth is enabled).
 
-#### Profile A — LEDBLE / Triones
+#### Build Locally
+```bash
+npm install
+npm run build:win
+```
+Outputs are written to `dist/`:
+- `dist/RGB-BLEDOM-Portable-<version>-x64.exe`
+- `dist/RGB-BLEDOM-Portable-<version>-win-x64.zip`
 
-- **Services:** `0xFFD5` or `0xFFE5`
-- **Write Characteristics:** `0xFFD9` or `0xFFE9`
-
-| Command | Byte Packet (HEX) | Notes |
-| --- | --- | --- |
-| Power ON | `CC 23 33` | Turns strip on |
-| Power OFF | `CC 24 33` | Turns strip off |
-| Static Color | `56 R G B 00 F0 AA` | Brightness applied via software scaling of `R, G, B` |
-| Built-in Mode | `BB MODE SPEED 44` | `MODE`: `0x25..0x38`, `SPEED`: `0x01` (fastest) .. `0x1F` (slowest) |
-
-#### Profile B — ELK-BLEDOM
-
-- **Service:** `0xFFF0`
-- **Write Characteristic:** `0xFFF3`
-
-| Command | Byte Packet (HEX) | Notes |
-| --- | --- | --- |
-| Power ON | `7E 00 04 F0 00 01 FF 00 EF` | Turns strip on |
-| Power OFF | `7E 00 04 00 00 00 FF 00 EF` | Turns strip off |
-| Static Color | `7E 00 05 03 R G B 00 EF` | Respects selected RGB channel order |
-| Brightness | `7E 00 01 VAL 00 00 00 00 EF` | `VAL`: `0x00..0x64` (0–100%) |
-| Built-in Mode | `7E 00 03 MODE 03 00 00 00 EF` | `MODE`: `0x87..0x9C` |
-| Effect Speed | `7E 00 02 VAL 00 00 00 00 EF` | `VAL`: `0x00..0x64` (0–100%) |
-
-### Project Structure
-
-```text
-rgb_bledom/
-├── index.html          # Semantic HTML5 markup
-├── styles.css          # Mobile-first dark glassmorphism theme & dynamic accent glow
-├── js/
-│   ├── protocols.js    # BLE protocol packet builders (Triones / ELK-BLEDOM), RGB remap, HEX parser
-│   ├── ble.js          # BleLedController (Web Bluetooth, write queue, throttling)
-│   ├── ui.js           # Canvas ColorWheel, LED strip indicator, GATT tree & log renderers
-│   └── app.js          # State management, localStorage persistence, sleep timer & UI wiring
-└── README.md
+Run in development mode:
+```bash
+npm start
 ```
 
-### Quick Start
+### Browser Mode (Optional)
 
-**No local web server required** — scripts load cleanly over `file://` with zero CORS issues:
-
-1. Download the latest release (`Source code (zip)`) and extract the folder.
-2. Double-click **`index.html`** to open it directly in **Google Chrome, Microsoft Edge, Brave, or Opera**.
-
-*(You can also serve it over `http://localhost:8080` or deploy via **GitHub Pages**: `Settings → Pages → Deploy from a branch: main / root`.)*
-
-### Browser Compatibility
-
-| Browser / Platform | Web Bluetooth Support | Notes |
-| --- | --- | --- |
-| Chrome / Edge / Brave / Opera (Windows, macOS, Linux, Android) | Full | Recommended |
-| Chrome on Linux | May require flag | Enable `chrome://flags/#enable-experimental-web-platform-features` if needed |
-| Safari (macOS / iOS) | Not supported | Web Bluetooth is not supported in Safari |
-| Firefox | Not supported | Web Bluetooth is not supported in Firefox |
+You can still open **`index.html`** directly via `file://` in **Google Chrome, Microsoft Edge, Brave, or Opera** without a local server.
 
 ### Troubleshooting
 
-- **Controller does not appear in Quick Scan:** use **All BLE** (`acceptAllDevices: true`) to list devices with custom names.
+- **Controller does not appear in Quick Scan:** switch to the **All BLE** tab in the device picker (or click **All BLE** in the header) to list devices with custom names.
 - **Wrong colors (e.g. Red displays as Green):** adjust the channel order (`GRB`, `BRG`, `BGR`, etc.) in the **RGB Calibration** panel.
-- **Unknown controller connects but does not respond:** open the **BLE Debug Console**, select another writable characteristic (`write` / `writeNoResp`), switch protocol override, or send a test HEX packet manually.
