@@ -16,8 +16,9 @@
 
 - **Портативное приложение для Windows (без установки):**
   - Запускается напрямую из одного файла **`RGB-BLEDOM-Portable-*.exe`** (или из распакованной папки **`RGB-BLEDOM-Portable-*-win-x64.zip`**) — не требует установщика, прав администратора и не засоряет реестр.
-  - Все настройки (цвет, яркость, 8 пресетов, избранные эффекты, калибровка RGB и размер окна) автоматически сохраняются в портативный файл **`rgb-bledom-settings.json`** рядом с `.exe` — приложение можно переносить между папками и флешками.
-  - Тёмное оформление окна, встроенный поиск BLE-устройств с быстрым переключением **«LED-ленты / Все BLE»**, без консоли отладки и без троттлинга в свёрнутом состоянии (динамический цикл двух цветов работает плавно даже при свёрнутом окне).
+  - Все настройки (цвет, яркость, 8 пресетов, избранные эффекты, калибровка RGB, тема, язык и размер окна) автоматически сохраняются **внутри приложения** (во внутреннем хранилище Electron `userData`) — никакие внешние конфиг-файлы рядом с `.exe` или на рабочем столе не создаются.
+  - Встроенное окно **«Настройки»** (`Ctrl+,` или иконка шестерёнки в шапке): переключение темы оформления (**Системная** по умолчанию / Светлая / Тёмная), переключение языка интерфейса (**Системный** по умолчанию / Русский / English), автопереподключение Bluetooth и **очистка конфига** с возвратом всех параметров к значениям по умолчанию.
+  - Адаптивное оформление окна (светлый и тёмный titlebar), встроенный поиск BLE-устройств с быстрым переключением **«LED-ленты / Все BLE»**, без консоли отладки и без троттлинга в свёрнутом состоянии (динамический цикл двух цветов работает плавно даже при свёрнутом окне).
 - **Два режима поиска BLE-устройств:**
   - **Быстрый поиск** по популярным префиксам (`LEDBLE`, `Triones`, `ELK-BLEDOM`, `MELK`, `QHM`, `LED`).
   - **Все BLE** для контроллеров с нестандартными именами.
@@ -97,15 +98,16 @@ npm start
 
 ```text
 rgb_bledom/
-├── index.html                        # Разметка интерфейса и модального выбора BLE
-├── styles.css                        # Тёмная тема glassmorphism, динамическая подсветка
+├── index.html                        # Разметка интерфейса, модальных окон настроек и BLE
+├── styles.css                        # Светлая и тёмная темы glassmorphism, динамическая подсветка
 ├── js/
+│   ├── i18n.js                       # Локализация интерфейса (Русский / English / Системный)
 │   ├── protocols.js                  # Протоколы BLE (Triones / ELK-BLEDOM), перестановка RGB
 │   ├── ble.js                        # Класс BleLedController (Web Bluetooth, очередь, троттлинг)
 │   ├── ui.js                         # Canvas ColorWheel, индикатор ленты, список BLE-устройств
-│   └── app.js                        # Состояние, портативное сохранение настроек, эффекты, таймер
+│   └── app.js                        # Состояние, настройки, темы, внутреннее хранение, эффекты, таймер
 ├── electron/
-│   ├── main.js                       # Главный процесс Electron, портативные настройки, BLE-поиск
+│   ├── main.js                       # Главный процесс Electron, внутренний конфиг, нативные темы, BLE-поиск
 │   └── preload.js                    # Безопасный IPC-мост (contextBridge)
 ├── assets/
 │   ├── icon.ico                      # Мультиразрешенная иконка Windows (.ico)
@@ -131,8 +133,9 @@ A **portable Windows desktop application (no installation required)** and lightw
 
 - **Portable Windows Desktop App (Zero-Install):**
   - Runs directly from a single **`RGB-BLEDOM-Portable-*.exe`** executable (or extracted **`RGB-BLEDOM-Portable-*-win-x64.zip`** folder) — no installer wizard, no admin rights, no Registry entries.
-  - All user settings (color, brightness, 8 quick presets, favorite effects, RGB channel order, and window bounds) are persisted portably in **`rgb-bledom-settings.json`** right next to the `.exe`.
-  - Native dark frameless titlebar, built-in BLE device picker modal with instant **LED Strips / All BLE** filter tabs, no debug console, and `backgroundThrottling: false` so two-color animations keep running smoothly even when minimized.
+  - All user settings (color, brightness, 8 quick presets, favorite effects, RGB channel order, theme, language, and window bounds) are stored **internally inside the application** (Electron `userData`) — no external config files are ever created next to the `.exe` or on your Desktop.
+  - Built-in **Settings** modal (`Ctrl+,` or gear icon in header): switch theme (**System** default / Light / Dark), switch interface language (**System** default / Russian / English), toggle Bluetooth auto-reconnect, and **Clear Config** to reset everything back to defaults.
+  - Adaptive frameless window chrome (light & dark titlebar), built-in BLE device picker modal with instant **LED Strips / All BLE** filter tabs, no debug console, and `backgroundThrottling: false` so two-color animations keep running smoothly even when minimized.
 - **Dual BLE Device Discovery:**
   - **Quick Scan** filtered by common controller prefixes (`LEDBLE`, `Triones`, `ELK-BLEDOM`, `MELK`, `QHM`, `LED`).
   - **All BLE Devices** for generic controllers with non-standard advertising names.

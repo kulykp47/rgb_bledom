@@ -17,6 +17,8 @@
     detectProtocolFromServices,
   } = ns.protocols;
 
+  const tr = (key, fallback) => (ns.i18n && typeof ns.i18n.t === 'function' ? ns.i18n.t(key) : fallback);
+
   /**
    * Inspect runtime & security context for Web Bluetooth compatibility.
    */
@@ -30,9 +32,14 @@
         secureContext: false,
         hasBluetooth,
         reason: 'insecure_context',
-        title: 'Требуется защищённый контекст (HTTPS, localhost или локальный файл в Chrome/Edge)',
-        message:
-          'Web Bluetooth API заблокирован на незащищённом HTTP. Используйте портативное приложение для Windows или откройте index.html локально в Google Chrome / Microsoft Edge.',
+        title: tr(
+          'compat.insecureTitle',
+          'Secure context required (HTTPS, localhost, or local file in Chrome/Edge)'
+        ),
+        message: tr(
+          'compat.insecureMessage',
+          'Web Bluetooth API is blocked on insecure HTTP. Use the portable Windows app or open index.html locally in Google Chrome / Microsoft Edge.'
+        ),
       };
     }
 
@@ -42,9 +49,11 @@
         secureContext: true,
         hasBluetooth: false,
         reason: 'unsupported_browser',
-        title: 'Среда не поддерживает Web Bluetooth API',
-        message:
-          'Safari, Firefox и браузеры на iOS не поддерживают Web Bluetooth. Используйте портативное приложение для Windows или Google Chrome, Microsoft Edge, Opera, Brave.',
+        title: tr('compat.unsupportedTitle', 'Web Bluetooth API is not supported'),
+        message: tr(
+          'compat.unsupportedMessage',
+          'Safari, Firefox, and iOS browsers do not support Web Bluetooth. Use the portable Windows app or Google Chrome, Microsoft Edge, Opera, or Brave.'
+        ),
       };
     }
 
@@ -89,7 +98,7 @@
     }
 
     get deviceName() {
-      return this.device?.name || this.device?.id || 'Неизвестное устройство';
+      return this.device?.name || this.device?.id || tr('ble.unknownDevice', 'Unknown device');
     }
 
     get activeProfile() {
@@ -142,7 +151,7 @@
 
     async connectToDevice(device) {
       if (!device) {
-        throw new Error('Устройство Bluetooth не выбрано');
+        throw new Error(tr('ble.errNoDevice', 'No Bluetooth device selected'));
       }
 
       this.isConnecting = true;
@@ -179,7 +188,7 @@
 
     async reconnect() {
       if (!this.device) {
-        throw new Error('Нет сохранённого устройства для переподключения');
+        throw new Error(tr('ble.errNoReconnect', 'No previous device to reconnect'));
       }
 
       this.isConnecting = true;
@@ -372,7 +381,12 @@
 
     async _writeBytes(bytes) {
       if (!this.activeCharEntry || !this.activeCharEntry.characteristic) {
-        throw new Error('Устройство не поддерживает управление (нет характеристики для записи).');
+        throw new Error(
+          tr(
+            'ble.errNoWriteChar',
+            'Device does not support control (no writable characteristic found).'
+          )
+        );
       }
 
       const ch = this.activeCharEntry.characteristic;

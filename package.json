@@ -1,6 +1,6 @@
 {
   "name": "rgb-bledom",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Portable Windows desktop & Web Bluetooth controller for RGB LED strips (LEDBLE / Triones / ELK-BLEDOM)",
   "main": "electron/main.js",
   "author": "kulykp47",

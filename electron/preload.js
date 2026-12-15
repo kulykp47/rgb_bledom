@@ -9,6 +9,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   loadSettings: () => ipcRenderer.sendSync('settings:load'),
   saveSettings: (payload) => ipcRenderer.invoke('settings:save', payload),
+  clearSettings: () => ipcRenderer.invoke('settings:clear'),
+
+  getResolvedTheme: () => ipcRenderer.sendSync('theme:get-resolved'),
+  setTheme: (mode) => ipcRenderer.invoke('theme:set', String(mode || 'system')),
+  onSystemThemeUpdated: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (_event, resolved) => callback(resolved);
+    ipcRenderer.on('theme:system-updated', listener);
+    return () => ipcRenderer.removeListener('theme:system-updated', listener);
+  },
+
+  getSystemLanguages: () => ipcRenderer.sendSync('app:get-system-languages'),
+  getAppVersion: () => ipcRenderer.sendSync('app:get-version'),
 
   beginBluetoothScan: () => ipcRenderer.send('bluetooth:begin-scan'),
   resumeBluetoothScan: () => ipcRenderer.send('bluetooth:resume-scan'),

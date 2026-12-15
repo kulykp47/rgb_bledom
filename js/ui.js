@@ -9,6 +9,13 @@
 
   const ns = (root.RgbBledom = root.RgbBledom || {});
 
+  const tr = (key, params, fallback) => {
+    if (ns.i18n && typeof ns.i18n.t === 'function') {
+      return ns.i18n.t(key, params);
+    }
+    return fallback ?? key;
+  };
+
   const DEFAULT_PRESETS = [
     { id: 'warm-white', name: 'Тёплый белый', r: 255, g: 214, b: 153 },
     { id: 'cool-white', name: 'Холодный белый', r: 224, g: 240, b: 255 },
@@ -19,6 +26,16 @@
     { id: 'blue', name: 'Синий', r: 41, g: 98, b: 255 },
     { id: 'violet', name: 'Фиолетовый', r: 170, g: 0, b: 255 },
   ];
+
+  const DEFAULT_PRESET_IDS = new Set(DEFAULT_PRESETS.map((p) => p.id));
+
+  function getPresetDisplayName(preset) {
+    if (!preset) return '';
+    if (preset.id && DEFAULT_PRESET_IDS.has(preset.id)) {
+      return tr(`preset.${preset.id}`, null, preset.name);
+    }
+    return preset.name || '';
+  }
 
   /* ------------------------------------------------------------------------ */
   /* Color Conversion Utilities                                               */
@@ -99,6 +116,47 @@
       g: Math.round(c1.g + (c2.g - c1.g) * t),
       b: Math.round(c1.b + (c2.b - c1.b) * t),
     };
+  }
+
+  function getRelativeLuminance(r, g, b) {
+    const toLinear = (c) => {
+      const s = Math.max(0, Math.min(255, c)) / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  }
+
+  /**
+   * Compute a contrast-safe accent RGB for light theme UI text & solid buttons
+   * while preserving the hue of the currently selected LED color.
+   */
+  function computeContrastAccentRgb(r, g, b) {
+    const { h, s, v } = rgbToHsv(r, g, b);
+    if (s < 0.14 || v < 0.08) {
+      // Near-white or near-black: use crisp slate so buttons & links stay high-contrast
+      return { r: 51, g: 65, b: 85 };
+    }
+
+    const boostedSat = Math.min(1, Math.max(s, 0.72));
+    let low = 0.12;
+    let high = Math.max(0.25, v);
+    let candidate = hsvToRgb(h, boostedSat, high);
+
+    if (getRelativeLuminance(candidate.r, candidate.g, candidate.b) <= 0.175) {
+      return candidate;
+    }
+
+    for (let i = 0; i < 12; i++) {
+      const mid = (low + high) / 2;
+      const sample = hsvToRgb(h, boostedSat, mid);
+      if (getRelativeLuminance(sample.r, sample.g, sample.b) > 0.175) {
+        high = mid;
+      } else {
+        low = mid;
+        candidate = sample;
+      }
+    }
+    return candidate;
   }
 
   /* ------------------------------------------------------------------------ */
@@ -267,9 +325,13 @@
 
       ctx.scale(this.dpr, this.dpr);
 
+      const isLightTheme =
+        typeof document !== 'undefined' &&
+        document.documentElement?.dataset?.resolvedTheme === 'light';
+
       ctx.beginPath();
       ctx.arc(this.center, this.center, this.radius + 0.5, 0, Math.PI * 2);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.strokeStyle = isLightTheme ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.16)';
       ctx.lineWidth = 1.5;
       ctx.stroke();
 
@@ -281,7 +343,7 @@
       const thumbR = this.isDragging ? 15 : 12.5;
 
       ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.55)';
+      ctx.shadowColor = isLightTheme ? 'rgba(15, 23, 42, 0.32)' : 'rgba(0, 0, 0, 0.55)';
       ctx.shadowBlur = 10;
       ctx.shadowOffsetY = 2;
 
@@ -368,24 +430,26 @@
     container.innerHTML = '';
     container.classList.toggle('is-edit-mode', isEditMode);
 
+    const saveBadgeLabel = tr('light.presetSaveBadge', null, 'Save');
     const frag = document.createDocumentFragment();
     presets.forEach((preset, idx) => {
       const hex = rgbToHex(preset.r, preset.g, preset.b);
       const isActive = !isEditMode && hex === currentHex;
+      const displayName = getPresetDisplayName(preset);
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `preset-chip${isActive ? ' is-active' : ''}`;
       btn.dataset.presetIndex = String(idx);
       btn.title = isEditMode
-        ? `Перезаписать пресет «${preset.name}» текущим цветом`
-        : `${preset.name} (${hex})`;
+        ? tr('light.presetOverwriteTitle', { name: displayName }, `Overwrite "${displayName}"`)
+        : `${displayName} (${hex})`;
       btn.setAttribute('aria-label', btn.title);
 
       btn.innerHTML = `
         <span class="preset-swatch" style="--swatch-color: ${hex};"></span>
-        <span class="preset-label">${escapeHtml(preset.name)}</span>
-        ${isEditMode ? '<span class="preset-save-badge">Записать</span>' : ''}
+        <span class="preset-label">${escapeHtml(displayName)}</span>
+        ${isEditMode ? `<span class="preset-save-badge">${escapeHtml(saveBadgeLabel)}</span>` : ''}
       `;
 
       frag.appendChild(btn);
@@ -403,8 +467,12 @@
     container.innerHTML = '';
 
     if (!favorites || favorites.length === 0) {
-      container.innerHTML =
-        '<div class="saved-effects-empty">Нажмите «★ В избранное», чтобы сохранить текущую пару цветов, яркости и скорость.</div>';
+      const emptyMsg = tr(
+        'effects.favEmpty',
+        null,
+        'Click "★ Save Favorite" to save the current color pair, brightness levels, and speed.'
+      );
+      container.innerHTML = `<div class="saved-effects-empty">${escapeHtml(emptyMsg)}</div>`;
       return;
     }
 
@@ -420,13 +488,18 @@
       card.dataset.favEffectId = fx.id;
 
       const grad = `linear-gradient(90deg, ${scaleForSwatch(fx.color1)} 0%, ${scaleForSwatch(fx.color2)} 100%)`;
+      const loadTitle = tr('effects.favLoadTitle', { name: fx.name }, fx.name);
+      const updateTitle = tr('effects.favUpdateTitle', { name: fx.name }, fx.name);
+      const updateAria = tr('effects.favUpdateAria', { name: fx.name }, fx.name);
+      const deleteTitle = tr('effects.favDeleteTitle', { name: fx.name }, fx.name);
+      const deleteAria = tr('effects.favDeleteAria', { name: fx.name }, fx.name);
 
       card.innerHTML = `
         <button
           type="button"
           class="saved-effect-load"
           data-fav-fx-action="load"
-          title="Загрузить настройки «${escapeHtml(fx.name)}» в редактор без запуска"
+          title="${escapeHtml(loadTitle)}"
         >
           <span class="saved-effect-gradient" style="background:${grad};" aria-hidden="true"></span>
           <span class="saved-effect-info">
@@ -439,15 +512,15 @@
             type="button"
             class="saved-effect-icon-btn"
             data-fav-fx-action="update"
-            title="Перезаписать «${escapeHtml(fx.name)}» текущими настройками"
-            aria-label="Перезаписать ${escapeHtml(fx.name)}"
+            title="${escapeHtml(updateTitle)}"
+            aria-label="${escapeHtml(updateAria)}"
           >↻</button>
           <button
             type="button"
             class="saved-effect-icon-btn is-danger"
             data-fav-fx-action="delete"
-            title="Удалить «${escapeHtml(fx.name)}» из избранного"
-            aria-label="Удалить ${escapeHtml(fx.name)}"
+            title="${escapeHtml(deleteTitle)}"
+            aria-label="${escapeHtml(deleteAria)}"
           >×</button>
         </div>
       `;
@@ -475,8 +548,16 @@
       const hiddenCount = filterMode === 'quick' ? list.length : 0;
       const hint =
         hiddenCount > 0
-          ? `LED-контроллеры пока не найдены, но рядом обнаружено ${hiddenCount} др. BLE-устройств. Нажмите «Все BLE» выше, чтобы увидеть полный список.`
-          : 'Поиск ближайших Bluetooth-устройств... Убедитесь, что питание ленты включено, а Bluetooth на ПК активен.';
+          ? tr(
+              'blePicker.emptyHidden',
+              { count: hiddenCount },
+              `No LED controllers found yet, but ${hiddenCount} other BLE devices are nearby.`
+            )
+          : tr(
+              'blePicker.emptyScanning',
+              null,
+              'Scanning for nearby Bluetooth devices...'
+            );
       container.innerHTML = `<div class="ble-picker-empty">${escapeHtml(hint)}</div>`;
       return;
     }
@@ -491,10 +572,13 @@
       return String(a.deviceName || a.deviceId).localeCompare(String(b.deviceName || b.deviceId));
     });
 
+    const unnamedLabel = tr('blePicker.unnamed', null, 'Unnamed BLE Device');
+    const selectLabel = tr('blePicker.select', null, 'Select');
+
     const frag = document.createDocumentFragment();
     for (const dev of sorted) {
       const isLed = isLedControllerName(dev.deviceName, prefixes);
-      const displayName = dev.deviceName?.trim() || 'Безымянное BLE-устройство';
+      const displayName = dev.deviceName?.trim() || unnamedLabel;
       const shortId = String(dev.deviceId || '').slice(0, 24);
 
       const btn = document.createElement('button');
@@ -513,7 +597,7 @@
           </span>
           <code class="ble-device-id">${escapeHtml(shortId)}</code>
         </span>
-        <span class="ble-device-action">Выбрать</span>
+        <span class="ble-device-action">${escapeHtml(selectLabel)}</span>
       `;
       btn.addEventListener('click', () => {
         if (typeof onSelect === 'function') {
@@ -562,11 +646,13 @@
 
   ns.ui = {
     DEFAULT_PRESETS,
+    getPresetDisplayName,
     rgbToHex,
     hexToRgb,
     hsvToRgb,
     rgbToHsv,
     lerpRgb,
+    computeContrastAccentRgb,
     ColorWheel,
     LedStripVisualizer,
     renderPresets,

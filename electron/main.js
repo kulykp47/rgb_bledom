@@ -10,6 +10,19 @@ app.commandLine.appendSwitch('enable-experimental-web-platform-features');
 
 const SETTINGS_FILENAME = 'rgb-bledom-settings.json';
 const DEFAULT_BOUNDS = { width: 1080, height: 800 };
+const THEME_MODES = new Set(['system', 'light', 'dark']);
+const THEME_PALETTES = {
+  dark: {
+    backgroundColor: '#08090d',
+    titleBarColor: '#08090d',
+    titleBarSymbolColor: '#cbd5e1',
+  },
+  light: {
+    backgroundColor: '#f1f5f9',
+    titleBarColor: '#f1f5f9',
+    titleBarSymbolColor: '#334155',
+  },
+};
 
 let mainWindow = null;
 let selectBluetoothCallback = null;
@@ -17,41 +30,14 @@ let bluetoothPairingCallback = null;
 let scanActive = false;
 let isScanCancelled = false;
 let lastDiscoveredDevices = [];
+let configCleared = false;
 
 /* -------------------------------------------------------------------------- */
-/* Portable Settings Persistence                                              */
+/* Internal App Settings Persistence (stored inside app userData only)        */
 /* -------------------------------------------------------------------------- */
-
-function isDirectoryWritable(dirPath) {
-  if (!dirPath) return false;
-  try {
-    fs.accessSync(dirPath, fs.constants.W_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function getPortableBaseDir() {
-  // 1. Single-file portable .exe built by electron-builder sets PORTABLE_EXECUTABLE_DIR
-  if (process.env.PORTABLE_EXECUTABLE_DIR && isDirectoryWritable(process.env.PORTABLE_EXECUTABLE_DIR)) {
-    return process.env.PORTABLE_EXECUTABLE_DIR;
-  }
-
-  // 2. Unpacked portable folder (e.g. extracted from portable .zip): store beside RGB BLEDOM.exe
-  if (app.isPackaged) {
-    const exeDir = path.dirname(process.execPath);
-    if (isDirectoryWritable(exeDir)) {
-      return exeDir;
-    }
-  }
-
-  // 3. Fallback for read-only folders or local dev mode
-  return app.getPath('userData');
-}
 
 function getSettingsFilePath() {
-  return path.join(getPortableBaseDir(), SETTINGS_FILENAME);
+  return path.join(app.getPath('userData'), SETTINGS_FILENAME);
 }
 
 function readSettingsFile() {
@@ -83,6 +69,55 @@ function writeSettingsFile(mergedData) {
     }
     return false;
   }
+}
+
+function deleteSettingsFile() {
+  const filePath = getSettingsFilePath();
+  const tmpPath = `${filePath}.tmp`;
+  try {
+    if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeThemeMode(value) {
+  return THEME_MODES.has(value) ? value : 'system';
+}
+
+function getResolvedTheme() {
+  return nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+}
+
+function syncWindowChromeTheme() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const resolved = getResolvedTheme();
+  const palette = THEME_PALETTES[resolved];
+  try {
+    mainWindow.setBackgroundColor(palette.backgroundColor);
+  } catch {
+    // ignore on platforms that reject runtime background color changes
+  }
+  if (process.platform === 'win32' && typeof mainWindow.setTitleBarOverlay === 'function') {
+    try {
+      mainWindow.setTitleBarOverlay({
+        color: palette.titleBarColor,
+        symbolColor: palette.titleBarSymbolColor,
+        height: 36,
+      });
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function applyNativeTheme(mode) {
+  const safeMode = sanitizeThemeMode(mode);
+  nativeTheme.themeSource = safeMode;
+  syncWindowChromeTheme();
+  return getResolvedTheme();
 }
 
 function resolveInitialWindowBounds(savedWindow) {
@@ -151,10 +186,14 @@ function clearBluetoothCallbacks() {
 /* -------------------------------------------------------------------------- */
 
 function createMainWindow() {
-  nativeTheme.themeSource = 'dark';
   Menu.setApplicationMenu(null);
 
   const saved = readSettingsFile();
+  const initialThemeMode = sanitizeThemeMode(saved.theme);
+  nativeTheme.themeSource = initialThemeMode;
+  const resolvedTheme = getResolvedTheme();
+  const palette = THEME_PALETTES[resolvedTheme];
+
   const initialBounds = resolveInitialWindowBounds(saved._window);
   const isWin = process.platform === 'win32';
   const iconPath = path.join(__dirname, '..', 'assets', 'icon.png');
@@ -166,7 +205,7 @@ function createMainWindow() {
     minWidth: 760,
     minHeight: 600,
     title: 'RGB BLEDOM',
-    backgroundColor: '#08090d',
+    backgroundColor: palette.backgroundColor,
     show: false,
     autoHideMenuBar: true,
     icon: appIcon && !appIcon.isEmpty() ? appIcon : undefined,
@@ -188,8 +227,8 @@ function createMainWindow() {
   if (isWin) {
     winOptions.titleBarStyle = 'hidden';
     winOptions.titleBarOverlay = {
-      color: '#08090d',
-      symbolColor: '#cbd5e1',
+      color: palette.titleBarColor,
+      symbolColor: palette.titleBarSymbolColor,
       height: 36,
     };
   }
@@ -272,9 +311,9 @@ function createMainWindow() {
     }
   });
 
-  // Persist window geometry into portable settings file on close
+  // Persist window geometry into internal app userData storage on close
   mainWindow.on('close', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow || mainWindow.isDestroyed() || configCleared) return;
     const isMax = mainWindow.isMaximized();
     const bounds = isMax ? mainWindow.getNormalBounds() : mainWindow.getBounds();
     const current = readSettingsFile();
@@ -310,11 +349,57 @@ ipcMain.on('settings:load', (event) => {
 
 ipcMain.handle('settings:save', (_event, payload) => {
   if (!payload || typeof payload !== 'object') return false;
+  configCleared = false;
+  const { _window: _ignored, ...safePayload } = payload;
+  if (typeof safePayload.theme === 'string') {
+    applyNativeTheme(safePayload.theme);
+  }
   const current = readSettingsFile();
-  return writeSettingsFile({
-    ...current,
-    ...payload,
-  });
+  const next = { ...safePayload };
+  if (current._window && typeof current._window === 'object') {
+    next._window = current._window;
+  }
+  return writeSettingsFile(next);
+});
+
+ipcMain.handle('settings:clear', () => {
+  configCleared = true;
+  const deleted = deleteSettingsFile();
+  const resolvedTheme = applyNativeTheme('system');
+  return { ok: deleted, resolvedTheme };
+});
+
+ipcMain.on('theme:get-resolved', (event) => {
+  event.returnValue = getResolvedTheme();
+});
+
+ipcMain.handle('theme:set', (_event, mode) => {
+  const safeMode = sanitizeThemeMode(mode);
+  const resolved = applyNativeTheme(safeMode);
+  return { mode: safeMode, resolved };
+});
+
+ipcMain.on('app:get-system-languages', (event) => {
+  const langs = [];
+  try {
+    if (typeof app.getPreferredSystemLanguages === 'function') {
+      const pref = app.getPreferredSystemLanguages();
+      if (Array.isArray(pref)) langs.push(...pref);
+    }
+  } catch {
+    // ignore
+  }
+  try {
+    const locale = app.getLocale();
+    if (locale) langs.push(locale);
+  } catch {
+    // ignore
+  }
+  event.returnValue = langs;
+});
+
+ipcMain.on('app:get-version', (event) => {
+  event.returnValue = app.getVersion();
 });
 
 ipcMain.on('bluetooth:begin-scan', () => {
@@ -399,6 +484,13 @@ if (!gotSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
+    nativeTheme.on('updated', () => {
+      syncWindowChromeTheme();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('theme:system-updated', getResolvedTheme());
+      }
+    });
+
     createMainWindow();
 
     app.on('activate', () => {

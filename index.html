@@ -7,9 +7,41 @@
       name="description"
       content="Портативное приложение и веб-пульт для управления Bluetooth RGB LED-лентами (LEDBLE, Triones, ELK-BLEDOM, MELK)."
     />
-    <meta name="theme-color" content="#08090d" />
+    <meta id="meta-theme-color" name="theme-color" content="#08090d" />
     <title>RGB BLEDOM — Bluetooth пульт для LED-ленты</title>
     <link rel="icon" type="image/png" href="./assets/icon.png" />
+    <script>
+      (function () {
+        try {
+          var mode = 'system';
+          var resolved = null;
+          if (window.electronAPI && typeof window.electronAPI.getResolvedTheme === 'function') {
+            resolved = window.electronAPI.getResolvedTheme();
+          } else {
+            var raw = localStorage.getItem('rgb_bledom_settings_v1');
+            if (raw) {
+              var parsed = JSON.parse(raw);
+              if (parsed && (parsed.theme === 'dark' || parsed.theme === 'light' || parsed.theme === 'system')) {
+                mode = parsed.theme;
+              }
+            }
+            if (mode === 'dark' || mode === 'light') {
+              resolved = mode;
+            } else {
+              resolved =
+                window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+                  ? 'light'
+                  : 'dark';
+            }
+          }
+          if (resolved === 'light' || resolved === 'dark') {
+            document.documentElement.dataset.resolvedTheme = resolved;
+            var meta = document.getElementById('meta-theme-color');
+            if (meta) meta.setAttribute('content', resolved === 'light' ? '#f1f5f9' : '#08090d');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -55,7 +87,7 @@
           </div>
           <div class="brand-text">
             <h1>RGB BLEDOM</h1>
-            <p class="brand-subtitle">Bluetooth LED-контроллер</p>
+            <p class="brand-subtitle" data-i18n="brand.subtitle">Bluetooth LED-контроллер</p>
           </div>
         </div>
 
@@ -63,8 +95,8 @@
           <div class="status-pill" data-state="disconnected" role="status" aria-live="polite">
             <span id="status-dot" class="status-dot" aria-hidden="true"></span>
             <div class="status-copy">
-              <span id="status-text" class="status-text">Отключено</span>
-              <span id="status-meta" class="status-meta">Подключите Bluetooth-ленту</span>
+              <span id="status-text" class="status-text" data-i18n="header.status.disconnected">Отключено</span>
+              <span id="status-meta" class="status-meta" data-i18n="header.meta.disconnected">Подключите Bluetooth-ленту</span>
             </div>
           </div>
           <span id="header-timer-badge" class="header-timer-badge" hidden>⏱ 00:00</span>
@@ -81,7 +113,7 @@
                 stroke-linejoin="round"
               />
             </svg>
-            <span>Подключить</span>
+            <span data-i18n="header.btn.connect">Подключить</span>
           </button>
 
           <button
@@ -89,12 +121,41 @@
             type="button"
             class="btn btn-secondary"
             title="Показать все ближайшие BLE-устройства без фильтра по имени"
+            data-i18n="header.btn.allBle"
+            data-i18n-title="header.btn.allBleTitle"
           >
             Все BLE
           </button>
 
-          <button id="btn-disconnect" type="button" class="btn btn-danger" hidden>
+          <button
+            id="btn-disconnect"
+            type="button"
+            class="btn btn-danger"
+            data-i18n="header.btn.disconnect"
+            hidden
+          >
             Отключить
+          </button>
+
+          <button
+            id="btn-open-settings"
+            type="button"
+            class="btn btn-secondary btn-settings"
+            title="Открыть настройки приложения"
+            aria-label="Настройки"
+            data-i18n-title="header.btn.settingsTitle"
+            data-i18n-aria-label="header.btn.settings"
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" stroke="currentColor" stroke-width="2" />
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+                stroke="currentColor"
+                stroke-width="1.85"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            </svg>
           </button>
         </div>
       </header>
@@ -113,7 +174,7 @@
           </svg>
         </div>
         <div class="alert-content">
-          <strong id="compat-title">Web Bluetooth недоступен</strong>
+          <strong id="compat-title" data-i18n="compat.defaultTitle">Web Bluetooth недоступен</strong>
           <p id="compat-message"></p>
         </div>
       </section>
@@ -132,14 +193,13 @@
           </svg>
         </div>
         <div class="alert-content">
-          <strong>Соединение потеряно</strong>
+          <strong data-i18n="reconnect.title">Соединение потеряно</strong>
           <p>
-            Контроллер <span id="reconnect-device-name"></span> отключился. Вы можете быстро
-            восстановить связь без повторного поиска.
+            <span data-i18n="reconnect.bodyPrefix">Контроллер </span><span id="reconnect-device-name"></span><span data-i18n="reconnect.bodySuffix"> отключился. Вы можете быстро восстановить связь без повторного поиска.</span>
           </p>
         </div>
         <div class="alert-actions">
-          <button id="btn-quick-reconnect" type="button" class="btn btn-primary btn-sm">
+          <button id="btn-quick-reconnect" type="button" class="btn btn-primary btn-sm" data-i18n="reconnect.btnReconnect">
             Переподключить
           </button>
           <button
@@ -147,6 +207,8 @@
             type="button"
             class="btn btn-ghost btn-sm"
             aria-label="Скрыть уведомление"
+            data-i18n="reconnect.btnDismiss"
+            data-i18n-aria-label="reconnect.btnDismissAria"
           >
             Скрыть
           </button>
@@ -162,8 +224,8 @@
           </svg>
         </div>
         <div class="alert-content">
-          <strong>Несовместимый BLE-контроллер</strong>
-          <p>
+          <strong data-i18n="unsupported.title">Несовместимый BLE-контроллер</strong>
+          <p data-i18n="unsupported.body">
             На выбранном устройстве не найдена характеристика для управления светодиодной лентой.
             Убедитесь, что выбрана именно RGB-лента (LEDBLE, Triones, ELK-BLEDOM, MELK).
           </p>
@@ -171,9 +233,13 @@
       </section>
 
       <!-- Live LED Strip Status Indicator -->
-      <section class="strip-preview-card glass-panel" aria-label="Индикатор состояния светодиодной ленты">
+      <section
+        class="strip-preview-card glass-panel"
+        aria-label="Индикатор состояния светодиодной ленты"
+        data-i18n-aria-label="strip.ariaLabel"
+      >
         <div class="strip-preview-header">
-          <span class="strip-preview-title">Индикатор состояния ленты</span>
+          <span class="strip-preview-title" data-i18n="strip.title">Индикатор состояния ленты</span>
           <span id="strip-mode-label" class="strip-mode-label">Статический цвет #FF9E2C · Яркость 85%</span>
         </div>
         <div class="strip-track">
@@ -187,17 +253,18 @@
         <section class="panel-card glass-panel light-control-card" aria-labelledby="heading-light">
           <div class="card-header">
             <div>
-              <h2 id="heading-light">Управление светом</h2>
-              <p class="card-subtitle">Цвет, яркость и быстрые пресеты</p>
+              <h2 id="heading-light" data-i18n="light.title">Управление светом</h2>
+              <p class="card-subtitle" data-i18n="light.subtitle">Цвет, яркость и быстрые пресеты</p>
             </div>
             <div class="power-control-wrap">
-              <span id="power-state-label" class="power-state-label">Включено</span>
+              <span id="power-state-label" class="power-state-label" data-i18n="light.powerOn">Включено</span>
               <button
                 id="btn-power"
                 type="button"
                 class="power-btn is-on"
                 aria-pressed="true"
                 aria-label="Включить или выключить светодиодную ленту"
+                data-i18n-aria-label="light.powerAria"
               >
                 <svg width="26" height="26" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path
@@ -226,6 +293,7 @@
                 width="260"
                 height="260"
                 aria-label="Цветовой круг выбора RGB-цвета"
+                data-i18n-aria-label="light.wheelAria"
                 role="slider"
               ></canvas>
             </div>
@@ -233,7 +301,7 @@
             <div class="color-readout-bar">
               <div class="hex-group">
                 <span id="color-swatch-preview" class="color-swatch-preview" aria-hidden="true"></span>
-                <label class="sr-only" for="hex-input">HEX-код цвета</label>
+                <label class="sr-only" for="hex-input" data-i18n="light.hexLabel">HEX-код цвета</label>
                 <input
                   id="hex-input"
                   type="text"
@@ -243,6 +311,7 @@
                   spellcheck="false"
                   autocomplete="off"
                   aria-label="HEX-код цвета"
+                  data-i18n-aria-label="light.hexLabel"
                 />
                 <button
                   id="btn-copy-hex"
@@ -250,6 +319,8 @@
                   class="btn-icon"
                   title="Копировать HEX"
                   aria-label="Копировать HEX-код"
+                  data-i18n-title="light.copyHexTitle"
+                  data-i18n-aria-label="light.copyHexAria"
                 >
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                     <rect x="9" y="9" width="13" height="13" rx="2" stroke="currentColor" stroke-width="2" />
@@ -268,7 +339,7 @@
           <!-- Brightness Slider -->
           <div class="control-block">
             <div class="control-label-row">
-              <label for="brightness-slider">Яркость</label>
+              <label for="brightness-slider" data-i18n="light.brightness">Яркость</label>
               <span id="brightness-value" class="control-value">85%</span>
             </div>
             <input
@@ -284,23 +355,31 @@
           <!-- 8 Quick Presets -->
           <div class="control-block">
             <div class="control-label-row">
-              <span>Быстрые пресеты</span>
+              <span data-i18n="light.presets">Быстрые пресеты</span>
               <div class="preset-toolbar">
-                <button id="btn-preset-edit" type="button" class="btn-text">Перезаписать</button>
+                <button id="btn-preset-edit" type="button" class="btn-text" data-i18n="light.presetEdit">Перезаписать</button>
                 <button
                   id="btn-preset-reset"
                   type="button"
                   class="btn-text btn-text-muted"
                   title="Вернуть 8 стандартных цветов"
+                  data-i18n="light.presetReset"
+                  data-i18n-title="light.presetResetTitle"
                 >
                   Сбросить
                 </button>
               </div>
             </div>
-            <p id="preset-edit-hint" class="preset-edit-hint" hidden>
+            <p id="preset-edit-hint" class="preset-edit-hint" data-i18n="light.presetEditHint" hidden>
               Нажмите на любой пресет ниже, чтобы сохранить в него текущий выбранный цвет.
             </p>
-            <div id="presets-grid" class="presets-grid" role="group" aria-label="Быстрые пресеты цветов"></div>
+            <div
+              id="presets-grid"
+              class="presets-grid"
+              role="group"
+              aria-label="Быстрые пресеты цветов"
+              data-i18n-aria-label="light.presetsAria"
+            ></div>
           </div>
         </section>
 
@@ -310,8 +389,8 @@
           <section class="panel-card glass-panel dual-effect-panel" aria-labelledby="heading-effects">
             <div class="card-header">
               <div>
-                <h2 id="heading-effects">Динамические эффекты</h2>
-                <p class="card-subtitle">Плавный цикл Цвет 1 ⇄ Цвет 2 с переходом яркости</p>
+                <h2 id="heading-effects" data-i18n="effects.title">Динамические эффекты</h2>
+                <p class="card-subtitle" data-i18n="effects.subtitle">Плавный цикл Цвет 1 ⇄ Цвет 2 с переходом яркости</p>
               </div>
               <div class="dual-header-actions">
                 <button
@@ -320,10 +399,12 @@
                   class="btn btn-secondary btn-sm"
                   title="Поменять первый и второй цвет местами"
                   aria-label="Поменять цвета местами"
+                  data-i18n-title="effects.swapTitle"
+                  data-i18n-aria-label="effects.swapAria"
                 >
                   ⇄
                 </button>
-                <button id="btn-effect-toggle" type="button" class="btn btn-primary btn-sm">
+                <button id="btn-effect-toggle" type="button" class="btn btn-primary btn-sm" data-i18n="effects.start">
                   Запустить
                 </button>
               </div>
@@ -332,7 +413,7 @@
             <!-- Live Ping-Pong Transition Preview -->
             <div class="dual-preview-box">
               <div class="dual-preview-meta">
-                <span id="effect-direction-label" class="dual-preview-dir">Остановлен</span>
+                <span id="effect-direction-label" class="dual-preview-dir" data-i18n="effects.stopped">Остановлен</span>
                 <code id="effect-live-readout" class="dual-preview-code">#FF6A00 (100%) ⇄ #00C8FF (35%)</code>
               </div>
               <div id="effect-gradient-track" class="dual-gradient-track" aria-hidden="true">
@@ -345,23 +426,30 @@
               <!-- Color 1 -->
               <div id="effect-slot-1" class="dual-color-card">
                 <div class="dual-slot-header">
-                  <span class="dual-slot-title">Цвет 1</span>
+                  <span class="dual-slot-title" data-i18n="effects.color1">Цвет 1</span>
                   <button
                     id="btn-effect-pick-1"
                     type="button"
                     class="btn-text"
                     title="Взять текущий цвет и яркость с цветового круга"
+                    data-i18n="effects.fromWheel"
+                    data-i18n-title="effects.fromWheelTitle"
                   >
                     С круга
                   </button>
                 </div>
 
                 <div class="dual-color-picker-row">
-                  <label class="dual-swatch-picker" for="effect-color1-picker" title="Выбрать первый цвет">
+                  <label
+                    class="dual-swatch-picker"
+                    for="effect-color1-picker"
+                    title="Выбрать первый цвет"
+                    data-i18n-title="effects.pickColor1Title"
+                  >
                     <input id="effect-color1-picker" type="color" value="#ff6a00" />
                     <span id="effect-color1-swatch" class="dual-swatch-fill"></span>
                   </label>
-                  <label class="sr-only" for="effect-color1-hex">HEX первого цвета</label>
+                  <label class="sr-only" for="effect-color1-hex" data-i18n="effects.hex1Label">HEX первого цвета</label>
                   <input
                     id="effect-color1-hex"
                     type="text"
@@ -375,7 +463,7 @@
 
                 <div class="control-block dual-bright-block">
                   <div class="control-label-row">
-                    <label for="effect-brightness1-slider">Яркость 1</label>
+                    <label for="effect-brightness1-slider" data-i18n="effects.brightness1">Яркость 1</label>
                     <span id="effect-brightness1-value" class="control-value">100%</span>
                   </div>
                   <input
@@ -392,23 +480,30 @@
               <!-- Color 2 -->
               <div id="effect-slot-2" class="dual-color-card">
                 <div class="dual-slot-header">
-                  <span class="dual-slot-title">Цвет 2</span>
+                  <span class="dual-slot-title" data-i18n="effects.color2">Цвет 2</span>
                   <button
                     id="btn-effect-pick-2"
                     type="button"
                     class="btn-text"
                     title="Взять текущий цвет и яркость с цветового круга"
+                    data-i18n="effects.fromWheel"
+                    data-i18n-title="effects.fromWheelTitle"
                   >
                     С круга
                   </button>
                 </div>
 
                 <div class="dual-color-picker-row">
-                  <label class="dual-swatch-picker" for="effect-color2-picker" title="Выбрать второй цвет">
+                  <label
+                    class="dual-swatch-picker"
+                    for="effect-color2-picker"
+                    title="Выбрать второй цвет"
+                    data-i18n-title="effects.pickColor2Title"
+                  >
                     <input id="effect-color2-picker" type="color" value="#00c8ff" />
                     <span id="effect-color2-swatch" class="dual-swatch-fill"></span>
                   </label>
-                  <label class="sr-only" for="effect-color2-hex">HEX второго цвета</label>
+                  <label class="sr-only" for="effect-color2-hex" data-i18n="effects.hex2Label">HEX второго цвета</label>
                   <input
                     id="effect-color2-hex"
                     type="text"
@@ -422,7 +517,7 @@
 
                 <div class="control-block dual-bright-block">
                   <div class="control-label-row">
-                    <label for="effect-brightness2-slider">Яркость 2</label>
+                    <label for="effect-brightness2-slider" data-i18n="effects.brightness2">Яркость 2</label>
                     <span id="effect-brightness2-value" class="control-value">35%</span>
                   </div>
                   <input
@@ -440,7 +535,7 @@
             <!-- Transition Speed Slider -->
             <div class="control-block speed-block">
               <div class="control-label-row">
-                <label for="speed-slider">Скорость перехода</label>
+                <label for="speed-slider" data-i18n="effects.speed">Скорость перехода</label>
                 <span id="speed-value" class="control-value">55% · 4.0 сек</span>
               </div>
               <input
@@ -457,7 +552,7 @@
             <div class="saved-effects-block">
               <div class="control-label-row">
                 <div class="saved-effects-title-wrap">
-                  <span>Избранные эффекты</span>
+                  <span data-i18n="effects.favorites">Избранные эффекты</span>
                   <span id="fav-effects-count" class="saved-effects-count">0</span>
                 </div>
                 <button
@@ -465,23 +560,26 @@
                   type="button"
                   class="btn-text"
                   title="Сохранить текущие два цвета, яркости и скорость в избранное"
+                  data-i18n="effects.addFavorite"
+                  data-i18n-title="effects.addFavoriteTitle"
                 >
                   ★ В избранное
                 </button>
               </div>
 
               <form id="fav-effect-form" class="saved-effect-form" hidden>
-                <label class="sr-only" for="fav-effect-name-input">Название избранного эффекта</label>
+                <label class="sr-only" for="fav-effect-name-input" data-i18n="effects.favNameLabel">Название избранного эффекта</label>
                 <input
                   id="fav-effect-name-input"
                   type="text"
                   class="text-input"
                   maxlength="36"
                   placeholder="Название эффекта (напр.: Закат, Ночник, Неон)"
+                  data-i18n-placeholder="effects.favNamePlaceholder"
                   autocomplete="off"
                 />
-                <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
-                <button id="btn-fav-effect-cancel" type="button" class="btn btn-ghost btn-sm">
+                <button type="submit" class="btn btn-primary btn-sm" data-i18n="effects.save">Сохранить</button>
+                <button id="btn-fav-effect-cancel" type="button" class="btn btn-ghost btn-sm" data-i18n="effects.cancel">
                   Отмена
                 </button>
               </form>
@@ -491,6 +589,7 @@
                 class="saved-effects-grid"
                 role="group"
                 aria-label="Избранные пользовательские эффекты"
+                data-i18n-aria-label="effects.favoritesAria"
               ></div>
             </div>
           </section>
@@ -501,8 +600,8 @@
             <section class="panel-card glass-panel" aria-labelledby="heading-calibration">
               <div class="card-header compact">
                 <div>
-                  <h2 id="heading-calibration">Калибровка RGB</h2>
-                  <p class="card-subtitle">Порядок цветовых каналов ленты</p>
+                  <h2 id="heading-calibration" data-i18n="calibration.title">Калибровка RGB</h2>
+                  <p class="card-subtitle" data-i18n="calibration.subtitle">Порядок цветовых каналов ленты</p>
                 </div>
                 <code id="channel-order-current" class="pill-code">RGB</code>
               </div>
@@ -512,6 +611,7 @@
                 class="channel-grid"
                 role="group"
                 aria-label="Выбор порядка каналов RGB"
+                data-i18n-aria-label="calibration.groupAria"
               >
                 <button type="button" class="channel-btn is-active" data-order="RGB" aria-pressed="true">RGB</button>
                 <button type="button" class="channel-btn" data-order="RBG" aria-pressed="false">RBG</button>
@@ -521,7 +621,7 @@
                 <button type="button" class="channel-btn" data-order="BGR" aria-pressed="false">BGR</button>
               </div>
 
-              <p class="helper-note">
+              <p class="helper-note" data-i18n="calibration.note">
                 Если при выборе красного лента светится зелёным или синим — переключите порядок каналов (настройка сохраняется автоматически).
               </p>
             </section>
@@ -530,19 +630,19 @@
             <section class="panel-card glass-panel" aria-labelledby="heading-timer">
               <div class="card-header compact">
                 <div>
-                  <h2 id="heading-timer">Таймер сна</h2>
-                  <p class="card-subtitle">Автоматическое выключение ленты</p>
+                  <h2 id="heading-timer" data-i18n="timer.title">Таймер сна</h2>
+                  <p class="card-subtitle" data-i18n="timer.subtitle">Автоматическое выключение ленты</p>
                 </div>
               </div>
 
               <div class="timer-quick-row">
-                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="15">15 мин</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="30">30 мин</button>
-                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="60">60 мин</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="15" data-i18n="timer.min15">15 мин</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="30" data-i18n="timer.min30">30 мин</button>
+                <button type="button" class="btn btn-secondary btn-sm" data-timer-min="60" data-i18n="timer.min60">60 мин</button>
               </div>
 
               <div class="timer-custom-row">
-                <label class="sr-only" for="timer-custom-minutes">Произвольное время в минутах</label>
+                <label class="sr-only" for="timer-custom-minutes" data-i18n="timer.customLabel">Произвольное время в минутах</label>
                 <input
                   id="timer-custom-minutes"
                   type="number"
@@ -550,19 +650,20 @@
                   min="1"
                   max="720"
                   placeholder="Мин (1–720)"
+                  data-i18n-placeholder="timer.customPlaceholder"
                   value="45"
                 />
-                <button id="btn-timer-start" type="button" class="btn btn-primary btn-sm">
+                <button id="btn-timer-start" type="button" class="btn btn-primary btn-sm" data-i18n="timer.start">
                   Запустить
                 </button>
               </div>
 
               <div id="timer-active-box" class="timer-active-box" hidden>
                 <div class="timer-countdown-wrap">
-                  <span class="timer-countdown-label">До выключения</span>
+                  <span class="timer-countdown-label" data-i18n="timer.remaining">До выключения</span>
                   <strong id="timer-countdown-text" class="timer-countdown-text">00:00</strong>
                 </div>
-                <button id="btn-timer-cancel" type="button" class="btn btn-ghost btn-sm">
+                <button id="btn-timer-cancel" type="button" class="btn btn-ghost btn-sm" data-i18n="timer.cancel">
                   Отменить
                 </button>
               </div>
@@ -570,7 +671,151 @@
           </div>
         </div>
       </main>
+    </div>
 
+    <!-- App Settings Modal -->
+    <div id="settings-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title" hidden>
+      <div class="modal-card modal-card-settings glass-panel">
+        <div class="modal-header">
+          <div>
+            <h2 id="settings-modal-title" data-i18n="settings.title">Настройки</h2>
+            <p class="modal-subtitle" data-i18n="settings.subtitle">Оформление, язык и конфигурация приложения</p>
+          </div>
+          <button
+            id="btn-settings-close"
+            type="button"
+            class="btn-icon"
+            aria-label="Закрыть настройки"
+            title="Закрыть"
+            data-i18n-aria-label="settings.closeAria"
+            data-i18n-title="settings.close"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div class="settings-modal-body">
+          <!-- Theme Setting -->
+          <div class="settings-section">
+            <span class="settings-section-label" data-i18n="settings.themeLabel">Тема оформления</span>
+            <div
+              id="settings-theme-group"
+              class="settings-segmented"
+              role="group"
+              aria-label="Выбор темы оформления"
+              data-i18n-aria-label="settings.themeGroupAria"
+            >
+              <button type="button" class="settings-seg-btn is-active" data-theme-option="system" aria-pressed="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <rect x="2" y="3" width="20" height="14" rx="2" stroke="currentColor" stroke-width="2" />
+                  <path d="M8 21H16M12 17V21" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+                </svg>
+                <span data-i18n="settings.themeSystem">Системная</span>
+              </button>
+              <button type="button" class="settings-seg-btn" data-theme-option="light" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="2" />
+                  <path
+                    d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                  />
+                </svg>
+                <span data-i18n="settings.themeLight">Светлая</span>
+              </button>
+              <button type="button" class="settings-seg-btn" data-theme-option="dark" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  />
+                </svg>
+                <span data-i18n="settings.themeDark">Тёмная</span>
+              </button>
+            </div>
+            <p id="settings-theme-hint" class="settings-hint"></p>
+          </div>
+
+          <!-- Language Setting -->
+          <div class="settings-section">
+            <span class="settings-section-label" data-i18n="settings.langLabel">Язык интерфейса</span>
+            <div
+              id="settings-lang-group"
+              class="settings-segmented"
+              role="group"
+              aria-label="Выбор языка интерфейса"
+              data-i18n-aria-label="settings.langGroupAria"
+            >
+              <button type="button" class="settings-seg-btn is-active" data-lang-option="system" aria-pressed="true">
+                <span data-i18n="settings.langSystem">Системный</span>
+              </button>
+              <button type="button" class="settings-seg-btn" data-lang-option="ru" aria-pressed="false">
+                <span data-i18n="settings.langRu">Русский</span>
+              </button>
+              <button type="button" class="settings-seg-btn" data-lang-option="en" aria-pressed="false">
+                <span data-i18n="settings.langEn">English</span>
+              </button>
+            </div>
+            <p id="settings-lang-hint" class="settings-hint"></p>
+          </div>
+
+          <!-- Bluetooth Auto-Reconnect Toggle -->
+          <div class="settings-section settings-toggle-row">
+            <div class="settings-toggle-copy">
+              <label for="settings-auto-reconnect" class="settings-section-label" data-i18n="settings.autoReconnectLabel">
+                Автопереподключение Bluetooth
+              </label>
+              <p class="settings-hint" data-i18n="settings.autoReconnectDesc">
+                Автоматически восстанавливать связь при неожиданном обрыве соединения
+              </p>
+            </div>
+            <label class="toggle-switch">
+              <input id="settings-auto-reconnect" type="checkbox" checked />
+              <span class="toggle-slider" aria-hidden="true"></span>
+            </label>
+          </div>
+
+          <!-- Config Storage & Reset -->
+          <div class="settings-section settings-danger-card">
+            <div class="settings-danger-head">
+              <div class="settings-danger-copy">
+                <span class="settings-section-label" data-i18n="settings.configLabel">Конфигурация приложения</span>
+                <p id="settings-config-desc" class="settings-hint" data-i18n="settings.configDescDesktop">
+                  Конфигурация хранится внутри приложения — файлы рядом с программой и на рабочем столе не создаются.
+                </p>
+              </div>
+              <button id="btn-clear-config" type="button" class="btn btn-danger btn-sm" data-i18n="settings.clearBtn">
+                Очистить конфиг
+              </button>
+            </div>
+
+            <div id="settings-clear-confirm" class="settings-confirm-box" hidden>
+              <p class="settings-confirm-text" data-i18n="settings.clearConfirmText">
+                Сбросить все сохранённые настройки (цвет, пресеты, избранные эффекты, калибровку, тему и язык) к значениям по умолчанию?
+              </p>
+              <div class="settings-confirm-actions">
+                <button id="btn-clear-config-cancel" type="button" class="btn btn-secondary btn-sm" data-i18n="settings.clearConfirmCancel">
+                  Отмена
+                </button>
+                <button id="btn-clear-config-confirm" type="button" class="btn btn-danger btn-sm" data-i18n="settings.clearConfirmYes">
+                  Сбросить всё
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <span id="settings-version-tag" class="settings-version">RGB BLEDOM v1.7.0</span>
+          <button id="btn-settings-done" type="button" class="btn btn-secondary btn-sm" data-i18n="settings.close">
+            Закрыть
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Desktop Bluetooth Device Picker Modal (used in Windows portable app) -->
@@ -580,8 +825,8 @@
           <div class="modal-title-wrap">
             <span class="ble-scan-spinner" aria-hidden="true"></span>
             <div>
-              <h2 id="ble-picker-title">Поиск Bluetooth-устройств</h2>
-              <p id="ble-picker-subtitle" class="modal-subtitle">Выберите LED-ленту для подключения</p>
+              <h2 id="ble-picker-title" data-i18n="blePicker.title">Поиск Bluetooth-устройств</h2>
+              <p id="ble-picker-subtitle" class="modal-subtitle" data-i18n="blePicker.subtitle">Выберите LED-ленту для подключения</p>
             </div>
           </div>
           <button
@@ -590,18 +835,26 @@
             class="btn-icon"
             aria-label="Закрыть поиск устройств"
             title="Отмена"
+            data-i18n-aria-label="blePicker.closeAria"
+            data-i18n-title="blePicker.cancel"
           >
             ✕
           </button>
         </div>
 
-        <div class="ble-picker-tabs" role="tablist" aria-label="Фильтр устройств Bluetooth">
+        <div
+          class="ble-picker-tabs"
+          role="tablist"
+          aria-label="Фильтр устройств Bluetooth"
+          data-i18n-aria-label="blePicker.filterAria"
+        >
           <button
             id="btn-ble-filter-quick"
             type="button"
             class="ble-filter-tab is-active"
             role="tab"
             aria-selected="true"
+            data-i18n="blePicker.tabQuick"
           >
             LED-ленты
           </button>
@@ -611,6 +864,7 @@
             class="ble-filter-tab"
             role="tab"
             aria-selected="false"
+            data-i18n="blePicker.tabAll"
           >
             Все BLE
           </button>
@@ -619,8 +873,8 @@
         <div id="ble-picker-list" class="ble-picker-list" role="list"></div>
 
         <div class="modal-footer">
-          <span class="modal-footer-hint">Список обновляется автоматически</span>
-          <button id="btn-ble-picker-cancel" type="button" class="btn btn-secondary btn-sm">
+          <span class="modal-footer-hint" data-i18n="blePicker.footerHint">Список обновляется автоматически</span>
+          <button id="btn-ble-picker-cancel" type="button" class="btn btn-secondary btn-sm" data-i18n="blePicker.cancel">
             Отмена
           </button>
         </div>
@@ -632,8 +886,8 @@
       <div class="modal-card modal-card-sm glass-panel">
         <div class="modal-header">
           <div>
-            <h2 id="ble-pairing-title">Сопряжение Bluetooth</h2>
-            <p id="ble-pairing-message" class="modal-subtitle">Подтвердите подключение устройства</p>
+            <h2 id="ble-pairing-title" data-i18n="blePairing.title">Сопряжение Bluetooth</h2>
+            <p id="ble-pairing-message" class="modal-subtitle" data-i18n="blePairing.defaultMessage">Подтвердите подключение устройства</p>
           </div>
         </div>
         <form id="ble-pairing-form" class="ble-pairing-form">
@@ -642,14 +896,15 @@
             type="text"
             class="text-input mono-input"
             placeholder="Введите PIN-код"
+            data-i18n-placeholder="blePairing.pinPlaceholder"
             autocomplete="off"
             hidden
           />
           <div class="modal-footer">
-            <button id="btn-ble-pairing-cancel" type="button" class="btn btn-secondary btn-sm">
+            <button id="btn-ble-pairing-cancel" type="button" class="btn btn-secondary btn-sm" data-i18n="blePairing.cancel">
               Отмена
             </button>
-            <button type="submit" class="btn btn-primary btn-sm">Подтвердить</button>
+            <button type="submit" class="btn btn-primary btn-sm" data-i18n="blePairing.confirmBtn">Подтвердить</button>
           </div>
         </form>
       </div>
@@ -658,6 +913,7 @@
     <!-- Toast Notifications -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+    <script defer src="./js/i18n.js"></script>
     <script defer src="./js/protocols.js"></script>
     <script defer src="./js/ble.js"></script>
     <script defer src="./js/ui.js"></script>

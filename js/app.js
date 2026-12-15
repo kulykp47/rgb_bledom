@@ -1,15 +1,18 @@
 /**
  * Main Application Entry Point
- * Works in the Electron Windows portable app, via file:// (<script defer>), and over HTTP/HTTPS.
+ * Works in the Electron Windows desktop app, via file:// (<script defer>), and over HTTP/HTTPS.
  *
- * Coordinates state, portable/localStorage persistence, BLE controller, ColorWheel,
- * LED Strip indicator, Presets, Two-Color Ping-Pong Dynamic Effect (with per-color
- * brightness interpolation), Calibration, Sleep Timer & Desktop BLE Picker.
+ * Coordinates state, internal app/localStorage persistence, theme & language settings,
+ * BLE controller, ColorWheel, LED Strip indicator, Presets, Two-Color Ping-Pong Dynamic Effect
+ * (with per-color brightness interpolation), Calibration, Sleep Timer & Desktop BLE Picker.
  */
 ((root) => {
   'use strict';
 
   const ns = (root.RgbBledom = root.RgbBledom || {});
+  const i18n = ns.i18n;
+  const t = (key, params) => i18n.t(key, params);
+
   const {
     QUICK_SCAN_NAME_PREFIXES,
     CHANNEL_ORDERS,
@@ -25,11 +28,13 @@
 
   const {
     DEFAULT_PRESETS,
+    getPresetDisplayName,
     ColorWheel,
     LedStripVisualizer,
     rgbToHex,
     hexToRgb,
     lerpRgb,
+    computeContrastAccentRgb,
     renderPresets,
     renderFavoriteEffects,
     renderBleDeviceList,
@@ -39,11 +44,33 @@
 
   const desktopApi = root.electronAPI || null;
   const STORAGE_KEY = 'rgb_bledom_settings_v1';
+  const APP_VERSION_FALLBACK = '1.7.0';
+  const THEME_MODES = ['system', 'light', 'dark'];
   const EFFECT_BLE_INTERVAL_MS = 80; // ~12.5 FPS atomic BLE updates (smooth & buffer-safe)
 
   /* ------------------------------------------------------------------------ */
   /* State & Persistence                                                      */
   /* ------------------------------------------------------------------------ */
+
+  function sanitizeThemeMode(value) {
+    return THEME_MODES.includes(value) ? value : 'system';
+  }
+
+  function createDefaultState() {
+    return {
+      rgb: { r: 255, g: 158, b: 44 },
+      brightness: 85,
+      speed: 55,
+      channelOrder: 'RGB',
+      effectColor1: { r: 255, g: 106, b: 0, brightness: 100 },
+      effectColor2: { r: 0, g: 200, b: 255, brightness: 35 },
+      favoriteEffects: [],
+      presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
+      theme: 'system',
+      language: 'system',
+      autoReconnect: true,
+    };
+  }
 
   function sanitizeEffectSlot(raw, fallback) {
     if (!raw || typeof raw !== 'object') return { ...fallback };
@@ -99,16 +126,7 @@
   }
 
   function loadSavedState() {
-    const fallback = {
-      rgb: { r: 255, g: 158, b: 44 },
-      brightness: 85,
-      speed: 55,
-      channelOrder: 'RGB',
-      effectColor1: { r: 255, g: 106, b: 0, brightness: 100 },
-      effectColor2: { r: 0, g: 200, b: 255, brightness: 35 },
-      favoriteEffects: [],
-      presets: DEFAULT_PRESETS.map((p) => ({ ...p })),
-    };
+    const fallback = createDefaultState();
 
     try {
       const parsed = readPersistedObject();
@@ -156,6 +174,10 @@
           fallback.effectColor2
         ),
         presets,
+        theme: sanitizeThemeMode(parsed.theme),
+        language: i18n.sanitizeLanguageMode(parsed.language),
+        autoReconnect:
+          typeof parsed.autoReconnect === 'boolean' ? parsed.autoReconnect : fallback.autoReconnect,
       };
     } catch {
       return fallback;
@@ -191,7 +213,7 @@
       u,
       rgb,
       brightness,
-      direction: wrapped < 0.5 ? 'Цвет 1 → Цвет 2' : 'Цвет 2 → Цвет 1',
+      directionKey: wrapped < 0.5 ? 'effects.dir1to2' : 'effects.dir2to1',
     };
   }
 
@@ -213,6 +235,11 @@
       presetEditMode: false,
       timerEndMs: null,
       timerIntervalId: null,
+      theme: persisted.theme,
+      resolvedTheme: 'dark',
+      language: persisted.language,
+      resolvedLanguage: i18n.setLanguageMode(persisted.language),
+      autoReconnect: persisted.autoReconnect,
     };
 
     // Runtime state for the two-color ping-pong loop
@@ -235,12 +262,15 @@
         effectColor2: state.effectColor2,
         favoriteEffects: state.favoriteEffects,
         presets: state.presets,
+        theme: state.theme,
+        language: state.language,
+        autoReconnect: state.autoReconnect,
       };
       if (desktopApi && typeof desktopApi.saveSettings === 'function') {
         try {
           desktopApi.saveSettings(payload);
         } catch {
-          // Ignore disk write failure
+          // Ignore internal storage write failure
         }
       }
       try {
@@ -253,6 +283,7 @@
     const $ = (id) => document.getElementById(id);
 
     const els = {
+      metaThemeColor: $('meta-theme-color'),
       desktopTitlebar: $('desktop-titlebar'),
       statusDot: $('status-dot'),
       statusText: $('status-text'),
@@ -261,6 +292,7 @@
       btnConnectQuick: $('btn-connect-quick'),
       btnConnectAll: $('btn-connect-all'),
       btnDisconnect: $('btn-disconnect'),
+      btnOpenSettings: $('btn-open-settings'),
 
       compatBanner: $('compat-banner'),
       compatTitle: $('compat-title'),
@@ -330,6 +362,22 @@
       timerActiveBox: $('timer-active-box'),
       timerCountdownText: $('timer-countdown-text'),
 
+      // Settings modal
+      settingsModal: $('settings-modal'),
+      btnSettingsClose: $('btn-settings-close'),
+      btnSettingsDone: $('btn-settings-done'),
+      settingsThemeGroup: $('settings-theme-group'),
+      settingsThemeHint: $('settings-theme-hint'),
+      settingsLangGroup: $('settings-lang-group'),
+      settingsLangHint: $('settings-lang-hint'),
+      settingsAutoReconnect: $('settings-auto-reconnect'),
+      settingsConfigDesc: $('settings-config-desc'),
+      btnClearConfig: $('btn-clear-config'),
+      settingsClearConfirm: $('settings-clear-confirm'),
+      btnClearConfigCancel: $('btn-clear-config-cancel'),
+      btnClearConfigConfirm: $('btn-clear-config-confirm'),
+      settingsVersionTag: $('settings-version-tag'),
+
       // Desktop Bluetooth device picker & pairing modals
       blePickerModal: $('ble-picker-modal'),
       blePickerSubtitle: $('ble-picker-subtitle'),
@@ -355,9 +403,191 @@
       }
     }
 
-    const ble = new BleLedController({ throttleMs: 70, autoReconnect: true });
+    const ble = new BleLedController({ throttleMs: 70, autoReconnect: state.autoReconnect });
     const stripVisualizer = new LedStripVisualizer(els.stripContainer, 24);
     let colorWheel = null;
+    const systemColorSchemeMedia =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: light)')
+        : null;
+
+    /* ---------------------------------------------------------------------- */
+    /* Theme & Language Settings                                              */
+    /* ---------------------------------------------------------------------- */
+
+    function getAppVersion() {
+      if (desktopApi && typeof desktopApi.getAppVersion === 'function') {
+        try {
+          const ver = desktopApi.getAppVersion();
+          if (ver) return String(ver);
+        } catch {
+          // ignore
+        }
+      }
+      return APP_VERSION_FALLBACK;
+    }
+
+    function detectSystemThemeBrowser() {
+      return systemColorSchemeMedia && systemColorSchemeMedia.matches ? 'light' : 'dark';
+    }
+
+    function applyResolvedTheme(resolved) {
+      const safe = resolved === 'light' ? 'light' : 'dark';
+      state.resolvedTheme = safe;
+      document.documentElement.dataset.resolvedTheme = safe;
+      if (els.metaThemeColor) {
+        els.metaThemeColor.setAttribute('content', safe === 'light' ? '#f1f5f9' : '#08090d');
+      }
+      if (colorWheel) {
+        colorWheel.render();
+      }
+      refreshSettingsUI();
+    }
+
+    function applyThemeMode(mode, { syncNative = true } = {}) {
+      const safeMode = sanitizeThemeMode(mode);
+      state.theme = safeMode;
+
+      if (syncNative && desktopApi && typeof desktopApi.setTheme === 'function') {
+        if (safeMode === 'light' || safeMode === 'dark') {
+          applyResolvedTheme(safeMode);
+        }
+        desktopApi
+          .setTheme(safeMode)
+          .then((res) => {
+            if (res && state.theme === res.mode) {
+              applyResolvedTheme(res.resolved);
+            }
+          })
+          .catch(() => {
+            applyResolvedTheme(safeMode === 'system' ? detectSystemThemeBrowser() : safeMode);
+          });
+        return;
+      }
+
+      if (safeMode === 'light' || safeMode === 'dark') {
+        applyResolvedTheme(safeMode);
+      } else if (desktopApi && typeof desktopApi.getResolvedTheme === 'function') {
+        try {
+          applyResolvedTheme(desktopApi.getResolvedTheme());
+        } catch {
+          applyResolvedTheme(detectSystemThemeBrowser());
+        }
+      } else {
+        applyResolvedTheme(detectSystemThemeBrowser());
+      }
+    }
+
+    function refreshCompatBanner() {
+      const compat = checkWebBluetoothSupport();
+      if (!compat.supported) {
+        els.compatTitle.textContent = compat.title;
+        els.compatMessage.textContent = compat.message;
+        els.compatBanner.hidden = false;
+        els.btnConnectQuick.disabled = true;
+        els.btnConnectAll.disabled = true;
+      } else {
+        els.compatBanner.hidden = true;
+      }
+    }
+
+    function refreshSettingsUI() {
+      if (!els.settingsModal) return;
+
+      els.settingsThemeGroup?.querySelectorAll('[data-theme-option]').forEach((btn) => {
+        const active = btn.dataset.themeOption === state.theme;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+
+      if (els.settingsThemeHint) {
+        if (state.theme === 'system') {
+          els.settingsThemeHint.textContent =
+            state.resolvedTheme === 'light'
+              ? t('settings.themeHintSystemLight')
+              : t('settings.themeHintSystemDark');
+        } else if (state.theme === 'light') {
+          els.settingsThemeHint.textContent = t('settings.themeHintLight');
+        } else {
+          els.settingsThemeHint.textContent = t('settings.themeHintDark');
+        }
+      }
+
+      els.settingsLangGroup?.querySelectorAll('[data-lang-option]').forEach((btn) => {
+        const active = btn.dataset.langOption === state.language;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+
+      if (els.settingsLangHint) {
+        if (state.language === 'system') {
+          els.settingsLangHint.textContent =
+            state.resolvedLanguage === 'ru'
+              ? t('settings.langHintSystemRu')
+              : t('settings.langHintSystemEn');
+        } else if (state.language === 'ru') {
+          els.settingsLangHint.textContent = t('settings.langHintRu');
+        } else {
+          els.settingsLangHint.textContent = t('settings.langHintEn');
+        }
+      }
+
+      if (els.settingsAutoReconnect) {
+        els.settingsAutoReconnect.checked = Boolean(state.autoReconnect);
+      }
+
+      if (els.settingsConfigDesc) {
+        els.settingsConfigDesc.textContent = desktopApi
+          ? t('settings.configDescDesktop')
+          : t('settings.configDescWeb');
+      }
+
+      if (els.settingsVersionTag) {
+        els.settingsVersionTag.textContent = t('settings.versionTag', { version: getAppVersion() });
+      }
+    }
+
+    function applyLanguageMode(mode) {
+      state.language = i18n.sanitizeLanguageMode(mode);
+      state.resolvedLanguage = i18n.setLanguageMode(state.language);
+      i18n.applyTranslations(document);
+
+      refreshCompatBanner();
+      refreshPresetsUI();
+      refreshChannelOrderUI();
+      updateDynamicTheme();
+      refreshDualEffectControls();
+      refreshFavoriteEffectsUI();
+      updateBleUI(ble.getSnapshot());
+      refreshSettingsUI();
+
+      if (blePicker.isOpen) {
+        els.blePickerSubtitle.textContent = blePicker.connectingTarget
+          ? t('blePicker.connectingTo', { name: blePicker.connectingTarget })
+          : t('blePicker.subtitle');
+        refreshBlePickerUI();
+      }
+      if (blePairing.isOpen && blePairing.details) {
+        renderBlePairingPrompt(blePairing.details);
+      }
+    }
+
+    function resetClearConfigConfirmation() {
+      if (els.settingsClearConfirm) els.settingsClearConfirm.hidden = true;
+      if (els.btnClearConfig) els.btnClearConfig.hidden = false;
+    }
+
+    function openSettingsModal() {
+      resetClearConfigConfirmation();
+      refreshSettingsUI();
+      els.settingsModal.hidden = false;
+    }
+
+    function closeSettingsModal() {
+      if (els.settingsModal.hidden) return;
+      els.settingsModal.hidden = true;
+      resetClearConfigConfirmation();
+    }
 
     /* ---------------------------------------------------------------------- */
     /* Dynamic Accent & Static Controls Sync                                  */
@@ -366,11 +596,15 @@
     function applyAmbientOutput(rgb, brightnessPercent, isOn) {
       const docRoot = document.documentElement;
       const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+      const safeAccent = computeContrastAccentRgb(rgb.r, rgb.g, rgb.b);
       const brightRatio = isOn ? Math.max(0.15, brightnessPercent / 100) : 0;
 
       docRoot.style.setProperty('--led-r', String(rgb.r));
       docRoot.style.setProperty('--led-g', String(rgb.g));
       docRoot.style.setProperty('--led-b', String(rgb.b));
+      docRoot.style.setProperty('--led-safe-r', String(safeAccent.r));
+      docRoot.style.setProperty('--led-safe-g', String(safeAccent.g));
+      docRoot.style.setProperty('--led-safe-b', String(safeAccent.b));
       docRoot.style.setProperty('--led-hex', hex);
       docRoot.style.setProperty('--led-brightness', brightRatio.toFixed(3));
       docRoot.style.setProperty('--led-active', isOn ? '1' : '0');
@@ -384,7 +618,7 @@
 
       els.btnPower.classList.toggle('is-on', state.power);
       els.btnPower.setAttribute('aria-pressed', String(state.power));
-      els.powerStateLabel.textContent = state.power ? 'Включено' : 'Выключено';
+      els.powerStateLabel.textContent = state.power ? t('light.powerOn') : t('light.powerOff');
 
       els.colorSwatchPreview.style.backgroundColor = hex;
       if (document.activeElement !== els.hexInput) {
@@ -399,9 +633,12 @@
       if (state.mode !== 'effect' || !state.power) {
         applyAmbientOutput(state.rgb, state.brightness, state.power);
         if (!state.power) {
-          els.stripModeLabel.textContent = 'Лента выключена';
+          els.stripModeLabel.textContent = t('strip.off');
         } else {
-          els.stripModeLabel.textContent = `Статический цвет ${hex} · Яркость ${state.brightness}%`;
+          els.stripModeLabel.textContent = t('strip.static', {
+            hex,
+            brightness: state.brightness,
+          });
         }
       }
     }
@@ -415,7 +652,7 @@
 
       // Panel running state & toggle button
       els.dualEffectPanel?.classList.toggle('is-running', isRunning);
-      els.btnEffectToggle.textContent = isRunning ? 'Остановить' : 'Запустить';
+      els.btnEffectToggle.textContent = isRunning ? t('effects.stop') : t('effects.start');
       els.btnEffectToggle.classList.toggle('btn-danger', isRunning);
       els.btnEffectToggle.classList.toggle('btn-primary', !isRunning);
 
@@ -450,11 +687,11 @@
       const cycleSec = (getCycleDurationMs(state.speed) / 1000).toFixed(1);
       els.speedSlider.value = String(state.speed);
       els.speedSlider.style.setProperty('--slider-pct', `${state.speed}%`);
-      els.speedValue.textContent = `${state.speed}% · ${cycleSec} сек`;
+      els.speedValue.textContent = t('effects.speedValue', { speed: state.speed, sec: cycleSec });
 
       if (!isRunning) {
         els.effectDirectionLabel.textContent =
-          state.mode === 'effect' && !state.power ? 'Пауза (питание выкл)' : 'Остановлен';
+          state.mode === 'effect' && !state.power ? t('effects.pausedOff') : t('effects.stopped');
         els.effectLiveReadout.textContent = `${hex1} (${c1.brightness}%) ⇄ ${hex2} (${c2.brightness}%)`;
       }
     }
@@ -472,7 +709,9 @@
       const currentHex = rgbToHex(state.rgb.r, state.rgb.g, state.rgb.b);
       renderPresets(els.presetsGrid, state.presets, currentHex, state.presetEditMode);
       els.btnPresetEdit.classList.toggle('is-active', state.presetEditMode);
-      els.btnPresetEdit.textContent = state.presetEditMode ? 'Готово' : 'Перезаписать';
+      els.btnPresetEdit.textContent = state.presetEditMode
+        ? t('light.presetDone')
+        : t('light.presetEdit');
       els.presetEditHint.hidden = !state.presetEditMode;
     }
 
@@ -571,9 +810,19 @@
       applyAmbientOutput(sample.rgb, sample.brightness, true);
       els.effectPlayhead.style.setProperty('--playhead-pct', `${(sample.u * 100).toFixed(2)}%`);
       els.effectPlayhead.style.setProperty('--playhead-color', liveHex);
-      els.effectDirectionLabel.textContent = sample.direction;
-      els.effectLiveReadout.textContent = `${liveHex} · Яркость ${sample.brightness}%`;
-      els.stripModeLabel.textContent = `Цикл ${hex1} (${state.effectColor1.brightness}%) ⇄ ${hex2} (${state.effectColor2.brightness}%) · ${liveHex} (${sample.brightness}%)`;
+      els.effectDirectionLabel.textContent = t(sample.directionKey);
+      els.effectLiveReadout.textContent = t('effects.liveReadout', {
+        hex: liveHex,
+        brightness: sample.brightness,
+      });
+      els.stripModeLabel.textContent = t('strip.loop', {
+        hex1,
+        b1: state.effectColor1.brightness,
+        hex2,
+        b2: state.effectColor2.brightness,
+        liveHex,
+        liveBrightness: sample.brightness,
+      });
 
       // Transmit atomic brightness-scaled RGB packet to BLE strip on steady cadence
       if (ble.isConnected && now - dualLoop.lastBleSentTs >= EFFECT_BLE_INTERVAL_MS) {
@@ -678,19 +927,19 @@
       const statusPill = els.statusDot.closest('.status-pill');
 
       if (snap.isConnecting) {
-        els.statusText.textContent = 'Подключение...';
-        els.statusMeta.textContent = 'Поиск сервисов GATT';
+        els.statusText.textContent = t('header.status.connecting');
+        els.statusMeta.textContent = t('header.meta.connecting');
         statusPill?.setAttribute('data-state', 'connecting');
       } else if (snap.isConnected) {
-        els.statusText.textContent = 'Подключено';
+        els.statusText.textContent = t('header.status.connected');
         const protoLabel = snap.isUnsupportedDevice
-          ? 'Несовместимый контроллер'
+          ? t('ble.unsupportedController')
           : snap.profileMeta.shortLabel;
         els.statusMeta.textContent = `${snap.deviceName} · ${protoLabel}`;
         statusPill?.setAttribute('data-state', 'connected');
       } else {
-        els.statusText.textContent = 'Отключено';
-        els.statusMeta.textContent = 'Подключите Bluetooth-ленту';
+        els.statusText.textContent = t('header.status.disconnected');
+        els.statusMeta.textContent = t('header.meta.disconnected');
         statusPill?.setAttribute('data-state', 'disconnected');
       }
 
@@ -734,14 +983,14 @@
       state.timerEndMs = null;
       updateTimerDisplay();
       if (!silent) {
-        showToast(els.toastContainer, 'Таймер автовыключения отменён', 'info');
+        showToast(els.toastContainer, t('toast.timerCancelled'), 'info');
       }
     }
 
     function startSleepTimer(minutes) {
       const mins = Number(minutes);
       if (!Number.isFinite(mins) || mins < 1 || mins > 720) {
-        showToast(els.toastContainer, 'Укажите время таймера от 1 до 720 минут', 'warn');
+        showToast(els.toastContainer, t('toast.timerInvalid'), 'warn');
         return;
       }
 
@@ -759,13 +1008,13 @@
           sendPower(false, 'TIMER');
           updateDynamicTheme();
           refreshDualEffectControls();
-          showToast(els.toastContainer, 'Таймер истёк — светодиодная лента выключена', 'info', 5000);
+          showToast(els.toastContainer, t('toast.timerExpired'), 'info', 5000);
           return;
         }
         updateTimerDisplay();
       }, 500);
 
-      showToast(els.toastContainer, `Таймер автовыключения установлен на ${mins} мин`, 'success');
+      showToast(els.toastContainer, t('toast.timerStarted', { mins }), 'success');
     }
 
     /* ---------------------------------------------------------------------- */
@@ -778,6 +1027,7 @@
       devices: [],
       activeRequestPromise: null,
       cancelledByUser: false,
+      connectingTarget: null,
     };
 
     const blePairing = {
@@ -798,7 +1048,8 @@
         onSelect: (dev) => {
           if (!desktopApi || !blePicker.isOpen) return;
           const label = dev.deviceName?.trim() || dev.deviceId;
-          els.blePickerSubtitle.textContent = `Подключение к «${label}»...`;
+          blePicker.connectingTarget = label;
+          els.blePickerSubtitle.textContent = t('blePicker.connectingTo', { name: label });
           desktopApi.selectBluetoothDevice(dev.deviceId);
         },
       });
@@ -808,7 +1059,8 @@
       blePicker.filterMode = filterMode;
       blePicker.isOpen = true;
       blePicker.cancelledByUser = false;
-      els.blePickerSubtitle.textContent = 'Выберите LED-ленту для подключения';
+      blePicker.connectingTarget = null;
+      els.blePickerSubtitle.textContent = t('blePicker.subtitle');
       els.blePickerModal.hidden = false;
       refreshBlePickerUI();
     }
@@ -816,6 +1068,7 @@
     function closeBlePickerModal({ cancelScan = false } = {}) {
       if (!blePicker.isOpen && !cancelScan) return;
       blePicker.isOpen = false;
+      blePicker.connectingTarget = null;
       els.blePickerModal.hidden = true;
       if (cancelScan && desktopApi) {
         blePicker.cancelledByUser = true;
@@ -823,23 +1076,30 @@
       }
     }
 
+    function renderBlePairingPrompt(details) {
+      const kind = details?.pairingKind || 'confirm';
+      const target = details?.deviceId || t('blePairing.fallbackTarget');
+
+      if (kind === 'providePin') {
+        els.blePairingMessage.textContent = t('blePairing.providePin', { target });
+        els.blePairingPinInput.hidden = false;
+      } else if (kind === 'confirmPin') {
+        els.blePairingMessage.textContent = t('blePairing.confirmPin', {
+          pin: details?.pin || '',
+          target,
+        });
+        els.blePairingPinInput.hidden = true;
+      } else {
+        els.blePairingMessage.textContent = t('blePairing.confirm', { target });
+        els.blePairingPinInput.hidden = true;
+      }
+    }
+
     function openBlePairingModal(details) {
       blePairing.isOpen = true;
       blePairing.details = details || {};
-      const kind = details?.pairingKind || 'confirm';
-      const target = details?.deviceId || 'Bluetooth-устройство';
-
       els.blePairingPinInput.value = '';
-      if (kind === 'providePin') {
-        els.blePairingMessage.textContent = `Введите PIN-код для сопряжения с ${target}:`;
-        els.blePairingPinInput.hidden = false;
-      } else if (kind === 'confirmPin') {
-        els.blePairingMessage.textContent = `Совпадает ли код ${details?.pin || ''} на устройстве ${target}?`;
-        els.blePairingPinInput.hidden = true;
-      } else {
-        els.blePairingMessage.textContent = `Подтвердить сопряжение с устройством ${target}?`;
-        els.blePairingPinInput.hidden = true;
-      }
+      renderBlePairingPrompt(blePairing.details);
 
       els.blePairingModal.hidden = false;
       if (!els.blePairingPinInput.hidden) {
@@ -885,9 +1145,73 @@
         const wasCancelled = blePicker.cancelledByUser || err?.name === 'NotFoundError';
         closeBlePickerModal({ cancelScan: false });
         if (!wasCancelled) {
-          showToast(els.toastContainer, err?.message || 'Ошибка подключения Bluetooth', 'error');
+          showToast(els.toastContainer, err?.message || t('ble.errConnectFailed'), 'error');
         }
       }
+    }
+
+    /* ---------------------------------------------------------------------- */
+    /* Clear Configuration                                                    */
+    /* ---------------------------------------------------------------------- */
+
+    async function clearAllConfig() {
+      if (state.mode === 'effect') {
+        stopDualEffect({ restoreStatic: false });
+      }
+      cancelSleepTimer({ silent: true });
+
+      els.favEffectForm.hidden = true;
+      els.favEffectNameInput.value = '';
+
+      const defaults = createDefaultState();
+      state.rgb = defaults.rgb;
+      state.brightness = defaults.brightness;
+      state.speed = defaults.speed;
+      state.channelOrder = defaults.channelOrder;
+      state.effectColor1 = defaults.effectColor1;
+      state.effectColor2 = defaults.effectColor2;
+      state.favoriteEffects = defaults.favoriteEffects;
+      state.selectedFavoriteEffectId = null;
+      state.presets = defaults.presets;
+      state.presetEditMode = false;
+      state.theme = defaults.theme;
+      state.language = defaults.language;
+      state.autoReconnect = defaults.autoReconnect;
+
+      ble.autoReconnect = state.autoReconnect;
+      dualLoop.lastBleKey = '';
+
+      try {
+        localStorage.removeItem(STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+
+      let resolvedThemeFromDesktop = null;
+      if (desktopApi && typeof desktopApi.clearSettings === 'function') {
+        try {
+          const res = await desktopApi.clearSettings();
+          if (res && (res.resolvedTheme === 'light' || res.resolvedTheme === 'dark')) {
+            resolvedThemeFromDesktop = res.resolvedTheme;
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (colorWheel) {
+        colorWheel.setRgb(state.rgb.r, state.rgb.g, state.rgb.b);
+      }
+
+      if (resolvedThemeFromDesktop) {
+        applyResolvedTheme(resolvedThemeFromDesktop);
+      } else {
+        applyThemeMode(state.theme, { syncNative: !desktopApi });
+      }
+
+      applyLanguageMode(state.language);
+      resetClearConfigConfirmation();
+      showToast(els.toastContainer, t('toast.configCleared'), 'success');
     }
 
     /* ---------------------------------------------------------------------- */
@@ -912,7 +1236,7 @@
         if (!parsed) {
           const cur = state[slotKey];
           hexEl.value = rgbToHex(cur.r, cur.g, cur.b);
-          showToast(els.toastContainer, 'Введите корректный HEX-цвет (например #FF6A00)', 'warn');
+          showToast(els.toastContainer, t('toast.invalidHex', { example: '#FF6A00' }), 'warn');
           return;
         }
         state[slotKey] = { ...state[slotKey], ...parsed };
@@ -950,7 +1274,7 @@
         dualLoop.lastBleKey = '';
         saveState();
         refreshDualEffectControls();
-        const label = slotKey === 'effectColor1' ? 'Цвет 1' : 'Цвет 2';
+        const label = slotKey === 'effectColor1' ? t('effects.color1') : t('effects.color2');
         showToast(
           els.toastContainer,
           `${label}: ${rgbToHex(state.rgb.r, state.rgb.g, state.rgb.b)} (${state.brightness}%)`,
@@ -972,8 +1296,8 @@
         showToast(
           els.toastContainer,
           snap.isUnsupportedDevice
-            ? `Подключено к ${snap.deviceName}, но характеристика управления не найдена`
-            : `Подключено к ${snap.deviceName} (${snap.profileMeta.shortLabel})`,
+            ? t('toast.connectedUnsupported', { name: snap.deviceName })
+            : t('toast.connected', { name: snap.deviceName, profile: snap.profileMeta.shortLabel }),
           snap.isUnsupportedDevice ? 'warn' : 'success'
         );
       });
@@ -983,9 +1307,14 @@
         if (unexpected && canReconnect) {
           els.reconnectDeviceName.textContent = deviceName;
           els.reconnectBanner.hidden = false;
-          showToast(els.toastContainer, `Соединение с «${deviceName}» прервано`, 'warn', 4500);
+          showToast(
+            els.toastContainer,
+            t('toast.disconnectedUnexpected', { name: deviceName }),
+            'warn',
+            4500
+          );
         } else if (!unexpected) {
-          showToast(els.toastContainer, `Отключено от «${deviceName}»`, 'info');
+          showToast(els.toastContainer, t('toast.disconnected', { name: deviceName }), 'info');
         }
       });
 
@@ -1000,7 +1329,79 @@
         desktopApi.onBluetoothPairingRequest((details) => {
           openBlePairingModal(details);
         });
+
+        if (typeof desktopApi.onSystemThemeUpdated === 'function') {
+          desktopApi.onSystemThemeUpdated((resolved) => {
+            if (state.theme === 'system') {
+              applyResolvedTheme(resolved);
+            }
+          });
+        }
       }
+
+      if (systemColorSchemeMedia) {
+        const onMediaChange = (e) => {
+          if (!desktopApi && state.theme === 'system') {
+            applyResolvedTheme(e.matches ? 'light' : 'dark');
+          }
+        };
+        if (typeof systemColorSchemeMedia.addEventListener === 'function') {
+          systemColorSchemeMedia.addEventListener('change', onMediaChange);
+        } else if (typeof systemColorSchemeMedia.addListener === 'function') {
+          systemColorSchemeMedia.addListener(onMediaChange);
+        }
+      }
+
+      window.addEventListener('languagechange', () => {
+        if (state.language === 'system') {
+          applyLanguageMode('system');
+        }
+      });
+
+      // Settings Modal Events
+      els.btnOpenSettings.addEventListener('click', openSettingsModal);
+      els.btnSettingsClose.addEventListener('click', closeSettingsModal);
+      els.btnSettingsDone.addEventListener('click', closeSettingsModal);
+      els.settingsModal.addEventListener('click', (e) => {
+        if (e.target === els.settingsModal) {
+          closeSettingsModal();
+        }
+      });
+
+      els.settingsThemeGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-theme-option]');
+        if (!btn) return;
+        const opt = sanitizeThemeMode(btn.dataset.themeOption);
+        if (opt === state.theme) return;
+        applyThemeMode(opt, { syncNative: true });
+        saveState();
+      });
+
+      els.settingsLangGroup.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-lang-option]');
+        if (!btn) return;
+        const opt = i18n.sanitizeLanguageMode(btn.dataset.langOption);
+        if (opt === state.language) return;
+        applyLanguageMode(opt);
+        saveState();
+      });
+
+      els.settingsAutoReconnect.addEventListener('change', () => {
+        state.autoReconnect = Boolean(els.settingsAutoReconnect.checked);
+        ble.autoReconnect = state.autoReconnect;
+        saveState();
+      });
+
+      els.btnClearConfig.addEventListener('click', () => {
+        els.btnClearConfig.hidden = true;
+        els.settingsClearConfirm.hidden = false;
+      });
+
+      els.btnClearConfigCancel.addEventListener('click', resetClearConfigConfirmation);
+
+      els.btnClearConfigConfirm.addEventListener('click', () => {
+        clearAllConfig();
+      });
 
       els.btnBleFilterQuick.addEventListener('click', () => {
         blePicker.filterMode = 'quick';
@@ -1036,11 +1437,22 @@
       });
 
       document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === ',' && !e.shiftKey && !e.altKey) {
+          const tag = document.activeElement?.tagName;
+          if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+            e.preventDefault();
+            if (els.settingsModal.hidden) openSettingsModal();
+            else closeSettingsModal();
+          }
+          return;
+        }
         if (e.key !== 'Escape') return;
         if (blePairing.isOpen) {
           closeBlePairingModal({ confirmed: false });
         } else if (blePicker.isOpen) {
           closeBlePickerModal({ cancelScan: true });
+        } else if (!els.settingsModal.hidden) {
+          closeSettingsModal();
         }
       });
 
@@ -1053,7 +1465,7 @@
           await ble.connect({ scanAll });
         } catch (err) {
           if (err?.name !== 'NotFoundError') {
-            showToast(els.toastContainer, err?.message || 'Ошибка подключения Bluetooth', 'error');
+            showToast(els.toastContainer, err?.message || t('ble.errConnectFailed'), 'error');
           }
         }
       };
@@ -1066,7 +1478,11 @@
         try {
           await ble.reconnect();
         } catch (err) {
-          showToast(els.toastContainer, `Не удалось переподключиться: ${err?.message || err}`, 'error');
+          showToast(
+            els.toastContainer,
+            t('toast.reconnectFailed', { err: err?.message || err }),
+            'error'
+          );
         }
       });
 
@@ -1124,7 +1540,7 @@
         const parsed = hexToRgb(els.hexInput.value);
         if (!parsed) {
           els.hexInput.value = rgbToHex(state.rgb.r, state.rgb.g, state.rgb.b);
-          showToast(els.toastContainer, 'Введите корректный HEX-цвет (например #FF7A00)', 'warn');
+          showToast(els.toastContainer, t('toast.invalidHex', { example: '#FF7A00' }), 'warn');
           return;
         }
         state.rgb = parsed;
@@ -1158,9 +1574,9 @@
         const hex = rgbToHex(state.rgb.r, state.rgb.g, state.rgb.b);
         try {
           await navigator.clipboard.writeText(hex);
-          showToast(els.toastContainer, `Цвет ${hex} скопирован`, 'success', 2000);
+          showToast(els.toastContainer, t('toast.hexCopied', { hex }), 'success', 2000);
         } catch {
-          showToast(els.toastContainer, `Текущий цвет: ${hex}`, 'info', 2000);
+          showToast(els.toastContainer, t('toast.hexCurrent', { hex }), 'info', 2000);
         }
       });
 
@@ -1200,7 +1616,10 @@
           refreshPresetsUI();
           showToast(
             els.toastContainer,
-            `Пресет «${preset.name}» обновлён на ${rgbToHex(state.rgb.r, state.rgb.g, state.rgb.b)}`,
+            t('toast.presetUpdated', {
+              name: getPresetDisplayName(preset),
+              hex: rgbToHex(state.rgb.r, state.rgb.g, state.rgb.b),
+            }),
             'success'
           );
           return;
@@ -1235,7 +1654,7 @@
         state.presetEditMode = false;
         saveState();
         refreshPresetsUI();
-        showToast(els.toastContainer, 'Пресеты сброшены к значениям по умолчанию', 'info');
+        showToast(els.toastContainer, t('toast.presetsReset'), 'info');
       });
 
       // Two-Color Ping-Pong Dynamic Effect Controls
@@ -1254,7 +1673,7 @@
         dualLoop.lastBleKey = '';
         saveState();
         refreshDualEffectControls();
-        showToast(els.toastContainer, 'Цвет 1 и Цвет 2 поменяны местами', 'info', 2000);
+        showToast(els.toastContainer, t('toast.colorsSwapped'), 'info', 2000);
       });
 
       bindDualSlotEvents(
@@ -1303,7 +1722,8 @@
       els.favEffectForm.addEventListener('submit', (e) => {
         e.preventDefault();
         const rawName = els.favEffectNameInput.value.trim();
-        const name = rawName || `Эффект #${state.favoriteEffects.length + 1}`;
+        const name =
+          rawName || t('effects.favDefaultName', { index: state.favoriteEffects.length + 1 });
 
         const entry = {
           id: `fx_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -1318,7 +1738,7 @@
         saveState();
         closeFavEffectForm();
         refreshFavoriteEffectsUI();
-        showToast(els.toastContainer, `Эффект «${entry.name}» сохранён в избранное`, 'success');
+        showToast(els.toastContainer, t('toast.favSaved', { name: entry.name }), 'success');
       });
 
       els.favEffectsGrid.addEventListener('click', (e) => {
@@ -1347,12 +1767,7 @@
           saveState();
           refreshDualEffectControls();
           refreshFavoriteEffectsUI();
-          showToast(
-            els.toastContainer,
-            `Настройки «${fx.name}» загружены — можно отрегулировать и нажать «Запустить»`,
-            'info',
-            3200
-          );
+          showToast(els.toastContainer, t('toast.favLoaded', { name: fx.name }), 'info', 3200);
           return;
         }
 
@@ -1363,7 +1778,7 @@
           state.selectedFavoriteEffectId = fx.id;
           saveState();
           refreshFavoriteEffectsUI();
-          showToast(els.toastContainer, `Эффект «${fx.name}» обновлён текущими настройками`, 'success');
+          showToast(els.toastContainer, t('toast.favUpdated', { name: fx.name }), 'success');
           return;
         }
 
@@ -1374,7 +1789,7 @@
           }
           saveState();
           refreshFavoriteEffectsUI();
-          showToast(els.toastContainer, `Эффект «${fx.name}» удалён из избранного`, 'info');
+          showToast(els.toastContainer, t('toast.favDeleted', { name: fx.name }), 'info');
         }
       });
 
@@ -1389,7 +1804,7 @@
         dualLoop.lastBleKey = '';
         saveState();
         refreshChannelOrderUI();
-        showToast(els.toastContainer, `Порядок каналов установлен: ${order}`, 'info', 2200);
+        showToast(els.toastContainer, t('toast.channelOrder', { order }), 'info', 2200);
 
         if (ble.isConnected && state.power && state.mode === 'static') {
           sendCurrentColor({ throttled: false });
@@ -1418,22 +1833,9 @@
       els.btnTimerCancel.addEventListener('click', () => cancelSleepTimer());
     }
 
-    const compat = checkWebBluetoothSupport();
-    if (!compat.supported) {
-      els.compatTitle.textContent = compat.title;
-      els.compatMessage.textContent = compat.message;
-      els.compatBanner.hidden = false;
-      els.btnConnectQuick.disabled = true;
-      els.btnConnectAll.disabled = true;
-    }
-
     setupEvents();
-    refreshPresetsUI();
-    refreshChannelOrderUI();
-    updateDynamicTheme();
-    refreshDualEffectControls();
-    refreshFavoriteEffectsUI();
-    updateBleUI(ble.getSnapshot());
+    applyThemeMode(state.theme, { syncNative: Boolean(desktopApi) });
+    applyLanguageMode(state.language);
     updateTimerDisplay();
   }
 
