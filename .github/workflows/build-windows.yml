@@ -22,17 +22,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - name: Install dependencies
-        run: npm ci
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
 
-      - name: Build Windows Portable (.exe and .zip)
-        run: npm run build:win
+      - name: Run unit tests
+        run: cargo test --verbose
+
+      - name: Build Windows Portable release binary
+        run: cargo build --release
+
+      - name: Package portable .exe and .zip
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $versionLine = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0]
+          $version = $versionLine.Groups[1].Value
+          Write-Host "Packaging RGB BLEDOM v$version"
+
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          New-Item -ItemType Directory -Force -Path dist/stage | Out-Null
+
+          $exeSource = "target/release/rgb-bledom.exe"
+          $portableExe = "dist/RGB-BLEDOM-Portable-$version-x64.exe"
+          $portableZip = "dist/RGB-BLEDOM-Portable-$version-win-x64.zip"
+
+          Copy-Item -Path $exeSource -Destination $portableExe -Force
+          Copy-Item -Path $exeSource -Destination "dist/stage/RGB BLEDOM.exe" -Force
+          Copy-Item -Path "LICENSE" -Destination "dist/stage/LICENSE" -Force
+
+          Compress-Archive -Path "dist/stage/*" -DestinationPath $portableZip -Force
+          Remove-Item -Recurse -Force dist/stage
+
+          Get-ChildItem -Path dist -File | Format-Table Name, Length
 
       - name: Upload portable build artifacts
         uses: actions/upload-artifact@v4

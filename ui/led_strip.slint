@@ -1,0 +1,96 @@
+import { Theme } from "theme.slint";
+import { Strings } from "i18n.slint";
+import { PanelCard } from "components.slint";
+
+// Live 24-diode LED Strip Visualizer Card matching .strip-preview-card in styles.css
+export component LedStripCard inherits PanelCard {
+    in property <string> mode-label: "";
+    in property <color> strip-color: #ff9e2c;
+    in property <float> strip-level: 0.85;
+    in property <bool> strip-on: true;
+
+    property <bool> lit: strip-on && strip-level > 0.005;
+    property <color> diode-fill: lit
+        ? strip-color.with-alpha(clamp(0.22 + strip-level * 0.78, 0.22, 1.0))
+        : #ffffff0f;
+    property <color> diode-glow: lit
+        ? strip-color.with-alpha(clamp(strip-level * 0.76, 0.0, 0.76))
+        : transparent;
+    property <length> glow-blur: lit ? (5px + strip-level * 14px) : 0px;
+
+    corner-radius: 16px;
+
+    VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 14px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 10px;
+
+            Text {
+                text: Strings.strip-title;
+                font-size: 11px;
+                font-weight: 700;
+                letter-spacing: 0.8px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            Text {
+                text: root.mode-label;
+                font-size: 12px;
+                font-weight: 600;
+                color: Theme.text-secondary;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+
+        // Dark strip rail with ambient diffuser + 24 LED diodes
+        Rectangle {
+            height: 34px;
+            border-radius: 12px;
+            background: #0d1017;
+            border-width: 1px;
+            border-color: #ffffff14;
+            clip: true;
+
+            // Ambient strip glow inside track
+            if root.lit : Rectangle {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                background: @radial-gradient(
+                    circle,
+                    root.strip-color.with-alpha(clamp(root.strip-level * 0.28, 0.0, 0.28)) 0%,
+                    transparent 78%
+                );
+            }
+
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 11px;
+                padding-bottom: 11px;
+                spacing: 6px;
+
+                for _[i] in 24 : Rectangle {
+                    horizontal-stretch: 1;
+                    height: 10px;
+                    border-radius: 4px;
+                    background: root.diode-fill;
+                    border-width: 1px;
+                    border-color: #ffffff1f;
+                    drop-shadow-color: root.diode-glow;
+                    drop-shadow-blur: root.glow-blur;
+                }
+            }
+        }
+    }
+}

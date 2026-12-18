@@ -1,0 +1,276 @@
+import { Theme } from "theme.slint";
+import { Strings } from "i18n.slint";
+import { PanelCard, AppButton, StyledTextInput } from "components.slint";
+
+component ChannelOrderBtn inherits Rectangle {
+    in property <string> order-code;
+    in property <bool> active: false;
+    callback clicked(string);
+
+    height: 35px;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: active ? Theme.active-chip-border
+        : (ta.has-hover ? Theme.border-strong : Theme.border-subtle);
+    background: active ? Theme.active-chip-bg : Theme.bg-inset;
+
+    animate background { duration: 140ms; }
+    animate border-color { duration: 140ms; }
+
+    Text {
+        text: root.order-code;
+        font-family: "Consolas";
+        font-size: 12.5px;
+        font-weight: 600;
+        color: root.active ? Theme.active-chip-text
+            : (ta.has-hover ? Theme.text-primary : Theme.text-secondary);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.order-code); }
+    }
+}
+
+export component CalibrationCard inherits PanelCard {
+    in property <string> current-order: "RGB";
+    callback channel-order-selected(string);
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+
+                Text {
+                    text: Strings.calibration-title;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+
+                Text {
+                    text: Strings.calibration-subtitle;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+            }
+
+            Rectangle {
+                y: 2px;
+                height: 24px;
+                border-radius: 12px;
+                background: Theme.accent-ui.with-alpha(0.14);
+                border-width: 1px;
+                border-color: Theme.accent-ui.with-alpha(0.36);
+
+                HorizontalLayout {
+                    padding-left: 9px;
+                    padding-right: 9px;
+
+                    Text {
+                        text: root.current-order;
+                        font-family: "Consolas";
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // 3x2 Channel Order Buttons
+        VerticalLayout {
+            spacing: 7px;
+
+            HorizontalLayout {
+                spacing: 7px;
+
+                ChannelOrderBtn {
+                    horizontal-stretch: 1;
+                    order-code: "RGB";
+                    active: root.current-order == "RGB";
+                    clicked(o) => { root.channel-order-selected(o); }
+                }
+
+                ChannelOrderBtn {
+                    horizontal-stretch: 1;
+                    order-code: "RBG";
+                    active: root.current-order == "RBG";
+                    clicked(o) => { root.channel-order-selected(o); }
+                }
+
+                ChannelOrderBtn {
+                    horizontal-stretch: 1;
+                    order-code: "GRB";
+                    active: root.current-order == "GRB";
+                    clicked(o) => { root.channel-order-selected(o); }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 7px;
+
+                ChannelOrderBtn {
+                    horizontal-stretch: 1;
+                    order-code: "GBR";
+                    active: root.current-order == "GBR";
+                    clicked(o) => { root.channel-order-selected(o); }
+                }
+
+                ChannelOrderBtn {
+                    horizontal-stretch: 1;
+                    order-code: "BRG";
+                    active: root.current-order == "BRG";
+                    clicked(o) => { root.channel-order-selected(o); }
+                }
+
+                ChannelOrderBtn {
+                    horizontal-stretch: 1;
+                    order-code: "BGR";
+                    active: root.current-order == "BGR";
+                    clicked(o) => { root.channel-order-selected(o); }
+                }
+            }
+        }
+
+        Text {
+            text: Strings.calibration-note;
+            font-size: 11.5px;
+            color: Theme.text-muted;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component SleepTimerCard inherits PanelCard {
+    in-out property <string> custom-minutes: "45";
+    in property <bool> timer-active: false;
+    in property <string> countdown-text: "00:00";
+
+    callback quick-timer-clicked(int);
+    callback custom-timer-started(string);
+    callback timer-cancelled();
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 14px;
+
+        VerticalLayout {
+            spacing: 2px;
+
+            Text {
+                text: Strings.timer-title;
+                font-size: 15px;
+                font-weight: 700;
+                color: Theme.text-primary;
+            }
+
+            Text {
+                text: Strings.timer-subtitle;
+                font-size: 12px;
+                color: Theme.text-muted;
+            }
+        }
+
+        // Quick 15 / 30 / 60 min presets
+        HorizontalLayout {
+            spacing: 7px;
+
+            AppButton {
+                horizontal-stretch: 1;
+                label: Strings.timer-min15;
+                variant: 1;
+                small: true;
+                clicked => { root.quick-timer-clicked(15); }
+            }
+
+            AppButton {
+                horizontal-stretch: 1;
+                label: Strings.timer-min30;
+                variant: 1;
+                small: true;
+                clicked => { root.quick-timer-clicked(30); }
+            }
+
+            AppButton {
+                horizontal-stretch: 1;
+                label: Strings.timer-min60;
+                variant: 1;
+                small: true;
+                clicked => { root.quick-timer-clicked(60); }
+            }
+        }
+
+        // Custom minutes input + Start button
+        HorizontalLayout {
+            spacing: 8px;
+
+            StyledTextInput {
+                horizontal-stretch: 1;
+                text <=> root.custom-minutes;
+                placeholder: Strings.timer-custom-placeholder;
+                accepted(v) => { root.custom-timer-started(v); }
+            }
+
+            AppButton {
+                label: Strings.timer-start;
+                variant: 0;
+                small: true;
+                clicked => { root.custom-timer-started(root.custom-minutes); }
+            }
+        }
+
+        // Active Countdown Banner
+        if root.timer-active : Rectangle {
+            border-radius: 12px;
+            background: Theme.accent-ui.with-alpha(0.11);
+            border-width: 1px;
+            border-color: Theme.accent-ui.with-alpha(0.36);
+
+            HorizontalLayout {
+                padding-top: 10px;
+                padding-bottom: 10px;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 10px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 2px;
+
+                    Text {
+                        text: Strings.timer-remaining;
+                        font-size: 11px;
+                        color: Theme.text-secondary;
+                    }
+
+                    Text {
+                        text: root.countdown-text;
+                        font-family: "Consolas";
+                        font-size: 18px;
+                        font-weight: 700;
+                        color: Theme.text-primary;
+                    }
+                }
+
+                AppButton {
+                    y: (parent.height - self.height) / 2;
+                    label: Strings.timer-cancel;
+                    variant: 3;
+                    small: true;
+                    clicked => { root.timer-cancelled(); }
+                }
+            }
+        }
+    }
+}

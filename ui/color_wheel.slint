@@ -1,0 +1,105 @@
+import { Theme } from "theme.slint";
+
+// Interactive HSV Color Wheel rendered via cached HiDPI image + crisp vector thumb
+export component ColorWheelWidget inherits Rectangle {
+    in property <image> wheel-image;
+    in property <float> hue: 36.0;
+    in property <float> sat: 0.82;
+    in property <color> selected-color: #ff9e2c;
+    in property <bool> show-ambient-halo: true;
+    in property <length> wheel-size: 260px;
+
+    // Emitted on drag/click: (x_px, y_px, wheel_size_px, is_final)
+    callback wheel-pointer(float, float, float, bool);
+
+    property <length> padding-len: 16px;
+    property <length> wheel-radius: (wheel-size / 2) - padding-len;
+    property <length> thumb-diameter: ta.pressed ? 30px : 25px;
+    property <length> thumb-cx: (wheel-size / 2) + cos(hue * 1deg) * sat * wheel-radius;
+    property <length> thumb-cy: (wheel-size / 2) + sin(hue * 1deg) * sat * wheel-radius;
+
+    width: wheel-size;
+    height: wheel-size;
+    background: transparent;
+
+    // Soft ambient radial glow behind the color wheel
+    if show-ambient-halo && Theme.led-active : Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: wheel-size * 0.94;
+        height: wheel-size * 0.94;
+        border-radius: self.width / 2;
+        background: @radial-gradient(
+            circle,
+            Theme.led-color.with-alpha(Theme.is-light ? 0.16 : 0.24) 0%,
+            Theme.led-color.with-alpha(0.0) 74%
+        );
+    }
+
+    // Cached HiDPI antialiased HSV disk
+    Image {
+        x: 0px;
+        y: 0px;
+        width: root.wheel-size;
+        height: root.wheel-size;
+        source: root.wheel-image;
+        image-fit: fill;
+    }
+
+    // Crisp outer rim ring (adapts immediately to dark/light theme)
+    Rectangle {
+        x: root.padding-len - 0.5px;
+        y: root.padding-len - 0.5px;
+        width: (root.wheel-radius * 2) + 1px;
+        height: (root.wheel-radius * 2) + 1px;
+        border-radius: self.width / 2;
+        background: transparent;
+        border-width: 1.5px;
+        border-color: Theme.is-light ? #0f172a24 : #ffffff29;
+    }
+
+    // Draggable vector thumb
+    Rectangle {
+        x: root.thumb-cx - root.thumb-diameter / 2;
+        y: root.thumb-cy - root.thumb-diameter / 2;
+        width: root.thumb-diameter;
+        height: root.thumb-diameter;
+        border-radius: root.thumb-diameter / 2;
+        background: #ffffff;
+        drop-shadow-color: Theme.is-light ? #0f172a52 : #0000008c;
+        drop-shadow-blur: 10px;
+        drop-shadow-offset-y: 2px;
+
+        animate width { duration: 90ms; }
+        animate height { duration: 90ms; }
+
+        Rectangle {
+            x: 3px;
+            y: 3px;
+            width: parent.width - 6px;
+            height: parent.height - 6px;
+            border-radius: self.width / 2;
+            background: root.selected-color;
+            border-width: 1px;
+            border-color: #00000038;
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: crosshair;
+
+        pointer-event(ev) => {
+            if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
+                root.wheel-pointer(self.mouse-x / 1px, self.mouse-y / 1px, root.wheel-size / 1px, false);
+            } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                root.wheel-pointer(self.mouse-x / 1px, self.mouse-y / 1px, root.wheel-size / 1px, true);
+            }
+        }
+
+        moved => {
+            if (self.pressed) {
+                root.wheel-pointer(self.mouse-x / 1px, self.mouse-y / 1px, root.wheel-size / 1px, false);
+            }
+        }
+    }
+}

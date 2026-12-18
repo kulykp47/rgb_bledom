@@ -1,0 +1,84 @@
+// Dynamic Dark / Light Glassmorphism Theme Tokens (1-to-1 with styles.css)
+
+export global Theme {
+    in-out property <bool> is-light: false;
+
+    // Live LED color state (updated from static selection or running dynamic effect)
+    in-out property <color> led-color: #ff9e2c;
+    in-out property <color> led-safe-color: #b0620c;
+    in-out property <float> led-brightness: 0.85;
+    in-out property <bool> led-active: true;
+
+    // Contrast-safe UI accent: raw LED color on dark, darkened hue-preserving color on light
+    out property <color> accent-ui: is-light ? led-safe-color : led-color;
+
+    // Canvas & Surfaces
+    out property <color> bg-canvas-top: is-light ? #f8fafc : #0b0d14;
+    out property <color> bg-canvas-bottom: is-light ? #e9eef5 : #07080c;
+    out property <color> bg-elevated: is-light ? #ffffffdd : #12151ed4;
+    out property <color> bg-elevated-strong: is-light ? #fffffff4 : #181c28f0;
+    out property <color> bg-inset: is-light ? #e2e8f099 : #07090ea8;
+    out property <color> surface-subtle: is-light ? #0f172a08 : #ffffff0a;
+    out property <color> surface-card: is-light ? #0f172a0f : #ffffff10;
+    out property <color> surface-hover: is-light ? #0f172a1a : #ffffff1c;
+
+    // Borders & Shadows
+    out property <color> border-subtle: is-light ? #0f172a1a : #ffffff16;
+    out property <color> border-strong: is-light ? #0f172a33 : #ffffff29;
+    out property <color> swatch-border: is-light ? #0f172a33 : #ffffff3d;
+    out property <color> panel-shadow: is-light ? #0f172a1f : #00000080;
+    out property <color> modal-backdrop: is-light ? #0f172a6b : #040509ba;
+
+    // Controls
+    out property <color> slider-track: is-light ? #0f172a21 : #ffffff1a;
+    out property <color> scrollbar-thumb: is-light ? #0f172a2e : #ffffff24;
+    out property <color> power-off-bg: is-light ? #e2e8f0 : #171b27;
+
+    // Buttons
+    out property <color> btn-primary-bg: is-light ? accent-ui : led-color.with-alpha(0.24);
+    out property <color> btn-primary-hover: is-light ? accent-ui.with-alpha(0.88) : led-color.with-alpha(0.34);
+    out property <color> btn-primary-border: is-light ? accent-ui : led-color.with-alpha(0.50);
+    out property <color> btn-primary-text: #ffffff;
+
+    out property <color> btn-danger-bg: is-light ? #e11d4817 : #f43f5e24;
+    out property <color> btn-danger-hover: is-light ? #e11d4829 : #f43f5e3d;
+    out property <color> btn-danger-border: is-light ? #e11d4852 : #f43f5e5c;
+    out property <color> btn-danger-text: is-light ? #be123c : #fda4af;
+
+    out property <color> active-chip-bg: is-light ? accent-ui.with-alpha(0.14) : accent-ui.with-alpha(0.20);
+    out property <color> active-chip-border: is-light ? accent-ui.with-alpha(0.54) : accent-ui.with-alpha(0.62);
+    out property <color> active-chip-text: is-light ? accent-ui : #ffffff;
+
+    // Alerts & Badges
+    out property <color> alert-warn-bg: is-light ? #fef3c7d8 : #261d14de;
+    out property <color> alert-warn-border: #f59e0b57;
+    out property <color> alert-warn-icon-bg: #f59e0b29;
+    out property <color> alert-warn-icon: is-light ? #d97706 : #fbbf24;
+
+    out property <color> alert-info-bg: is-light ? #e0f2fed8 : #11202ede;
+    out property <color> alert-info-border: #38bdf857;
+    out property <color> alert-info-icon-bg: #38bdf829;
+    out property <color> alert-info-icon: is-light ? #0284c7 : #38bdf8;
+
+    out property <color> ble-badge-bg: is-light ? #10b98124 : #22d37a29;
+    out property <color> ble-badge-text: is-light ? #047857 : #6ee7b7;
+    out property <color> ble-badge-border: is-light ? #10b98157 : #22d37a57;
+
+    // Typography
+    out property <color> text-primary: is-light ? #0f172a : #f4f6fb;
+    out property <color> text-secondary: is-light ? #475569 : #a2acc2;
+    out property <color> text-muted: is-light ? #64748b : #6c768e;
+
+    // Semantic Status Colors
+    out property <color> status-connected: is-light ? #16a34a : #22d37a;
+    out property <color> status-connecting: is-light ? #d97706 : #fbbf24;
+    out property <color> status-disconnected: is-light ? #94a3b8 : #64748b;
+    out property <color> danger: #f43f5e;
+    out property <color> warn: #f59e0b;
+    out property <color> success: #22d37a;
+
+    // Ambient backdrop opacity factor
+    out property <float> ambient-alpha: led-active
+        ? (is-light ? (0.09 + led-brightness * 0.14) : (0.14 + led-brightness * 0.22))
+        : 0.0;
+}

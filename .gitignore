@@ -1,7 +1,5 @@
-node_modules/
+/target
 dist/
-rgb-bledom-settings.json
-rgb-bledom-settings.json.tmp
 *.log
 .DS_Store
 Thumbs.db

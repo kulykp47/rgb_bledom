@@ -1,0 +1,392 @@
+import { Theme } from "theme.slint";
+import { Strings } from "i18n.slint";
+import {
+    PanelCard,
+    PowerIcon,
+    CopyIcon,
+    IconButton,
+    TextLinkButton,
+    LedSlider,
+} from "components.slint";
+import { ColorWheelWidget } from "color_wheel.slint";
+
+export struct PresetItem {
+    index: int,
+    name: string,
+    hex: string,
+    color: color,
+    active: bool,
+}
+
+component PresetChip inherits Rectangle {
+    in property <PresetItem> item;
+    in property <bool> edit-mode: false;
+    callback clicked(int);
+
+    height: 40px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: edit-mode ? Theme.accent-ui.with-alpha(0.58)
+        : (item.active ? Theme.accent-ui.with-alpha(0.64)
+        : (ta.has-hover ? Theme.border-strong : Theme.border-subtle));
+    background: item.active && !edit-mode ? Theme.accent-ui.with-alpha(0.13)
+        : (ta.has-hover ? Theme.surface-card : Theme.surface-subtle);
+
+    animate background { duration: 140ms; }
+    animate border-color { duration: 140ms; }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 9px;
+        alignment: start;
+
+        // Swatch dot
+        Rectangle {
+            y: (parent.height - 20px) / 2;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: root.item.color;
+            border-width: 1px;
+            border-color: Theme.swatch-border;
+            drop-shadow-color: root.item.color.with-alpha(0.45);
+            drop-shadow-blur: 8px;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            text: root.item.name;
+            font-size: 12.5px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.edit-mode : Rectangle {
+            y: (parent.height - 20px) / 2;
+            height: 20px;
+            border-radius: 6px;
+            background: Theme.active-chip-bg;
+
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+
+                Text {
+                    text: Strings.light-preset-save-badge;
+                    font-size: 10.5px;
+                    font-weight: 700;
+                    color: Theme.active-chip-text;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(root.item.index); }
+    }
+}
+
+export component LightControlPanel inherits PanelCard {
+    in property <bool> power-on: true;
+    in property <image> wheel-image;
+    in property <float> wheel-hue: 36.0;
+    in property <float> wheel-sat: 0.82;
+    in property <color> static-color: #ff9e2c;
+    in-out property <string> hex-text: "#FF9E2C";
+    in property <string> rgb-readout: "R 255 · G 158 · B 44";
+    in-out property <int> brightness: 85;
+    in property <[PresetItem]> presets;
+    in property <bool> preset-edit-mode: false;
+
+    callback power-toggled();
+    callback wheel-pointer(float, float, float, bool);
+    callback hex-committed(string);
+    callback copy-hex-clicked();
+    callback brightness-changed(int);
+    callback brightness-committed(int);
+    callback preset-clicked(int);
+    callback preset-edit-toggled();
+    callback preset-reset-clicked();
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 16px;
+
+        // Card Header + Power Button
+        HorizontalLayout {
+            spacing: 12px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+
+                Text {
+                    text: Strings.light-title;
+                    font-size: 15.5px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+
+                Text {
+                    text: Strings.light-subtitle;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+
+                Text {
+                    text: root.power-on ? Strings.light-power-on : Strings.light-power-off;
+                    font-size: 12.5px;
+                    font-weight: 700;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+
+                // 56x56 Glowing Power Button
+                Rectangle {
+                    width: 56px;
+                    height: 56px;
+                    border-radius: 28px;
+                    border-width: 1.5px;
+                    border-color: root.power-on
+                        ? Theme.accent-ui.with-alpha(0.8)
+                        : Theme.border-strong;
+                    background: root.power-on
+                        ? (Theme.is-light
+                            ? Theme.accent-ui
+                            : @radial-gradient(circle, Theme.led-color.with-alpha(0.42) 0%, #141824 85%))
+                        : Theme.power-off-bg;
+                    drop-shadow-color: root.power-on
+                        ? Theme.led-color.with-alpha(clamp(0.28 + Theme.led-brightness * 0.32, 0.0, 0.65))
+                        : transparent;
+                    drop-shadow-blur: root.power-on ? 24px : 0px;
+
+                    animate background { duration: 200ms; }
+                    animate border-color { duration: 200ms; }
+
+                    PowerIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        icon-color: root.power-on
+                            ? #ffffff
+                            : (power-ta.has-hover ? Theme.text-primary : Theme.text-muted);
+                    }
+
+                    power-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.power-toggled(); }
+                    }
+                }
+            }
+        }
+
+        // Centered Color Wheel Stage
+        HorizontalLayout {
+            alignment: center;
+
+            ColorWheelWidget {
+                wheel-image: root.wheel-image;
+                hue: root.wheel-hue;
+                sat: root.wheel-sat;
+                selected-color: root.static-color;
+                wheel-size: 256px;
+                wheel-pointer(x, y, size, is-final) => {
+                    root.wheel-pointer(x, y, size, is-final);
+                }
+            }
+        }
+
+        // Color Readout Bar (Swatch + Editable HEX + Copy + RGB)
+        Rectangle {
+            height: 46px;
+            border-radius: 12px;
+            background: Theme.bg-inset;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 12px;
+                spacing: 8px;
+
+                // Swatch preview
+                Rectangle {
+                    y: (parent.height - 24px) / 2;
+                    width: 24px;
+                    height: 24px;
+                    border-radius: 7px;
+                    background: root.static-color;
+                    border-width: 1px;
+                    border-color: Theme.swatch-border;
+                    drop-shadow-color: Theme.led-active ? root.static-color.with-alpha(0.45) : transparent;
+                    drop-shadow-blur: 10px;
+                }
+
+                // Editable HEX input
+                Rectangle {
+                    y: (parent.height - 28px) / 2;
+                    width: 84px;
+                    height: 28px;
+                    border-radius: 6px;
+                    background: hex-in.has-focus ? Theme.surface-card : transparent;
+                    border-width: hex-in.has-focus ? 1px : 0px;
+                    border-color: Theme.accent-ui;
+
+                    hex-in := TextInput {
+                        x: 5px;
+                        width: parent.width - 10px;
+                        height: parent.height;
+                        text <=> root.hex-text;
+                        color: Theme.text-primary;
+                        font-family: "Consolas";
+                        font-size: 14px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        single-line: true;
+                        selection-background-color: Theme.accent-ui.with-alpha(0.35);
+
+                        accepted => {
+                            self.clear-focus();
+                            root.hex-committed(self.text);
+                        }
+
+                        changed has-focus => {
+                            if (!self.has-focus) {
+                                root.hex-committed(self.text);
+                            }
+                        }
+                    }
+                }
+
+                // Copy HEX Button
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    btn-size: 30px;
+                    corner: 8px;
+                    clicked => { root.copy-hex-clicked(); }
+
+                    CopyIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                // Monospace RGB readout
+                Text {
+                    text: root.rgb-readout;
+                    font-family: "Consolas";
+                    font-size: 12px;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Brightness Slider
+        VerticalLayout {
+            spacing: 8px;
+
+            HorizontalLayout {
+                Text {
+                    text: Strings.light-brightness;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Text {
+                    text: root.brightness + "%";
+                    font-family: "Consolas";
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+            }
+
+            LedSlider {
+                value <=> root.brightness;
+                minimum: 1;
+                maximum: 100;
+                accent-color: Theme.accent-ui;
+                changed(v) => { root.brightness-changed(v); }
+                committed(v) => { root.brightness-committed(v); }
+            }
+        }
+
+        // 8 Quick Presets
+        VerticalLayout {
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 6px;
+
+                Text {
+                    text: Strings.light-presets;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                TextLinkButton {
+                    label: root.preset-edit-mode ? Strings.light-preset-done : Strings.light-preset-edit;
+                    active: root.preset-edit-mode;
+                    clicked => { root.preset-edit-toggled(); }
+                }
+
+                TextLinkButton {
+                    label: Strings.light-preset-reset;
+                    muted: true;
+                    clicked => { root.preset-reset-clicked(); }
+                }
+            }
+
+            if root.preset-edit-mode : Text {
+                text: Strings.light-preset-edit-hint;
+                font-size: 11.5px;
+                color: Theme.accent-ui;
+                wrap: word-wrap;
+            }
+
+            if root.presets.length >= 8 : VerticalLayout {
+                spacing: 8px;
+
+                for row in 4 : HorizontalLayout {
+                    spacing: 8px;
+
+                    PresetChip {
+                        horizontal-stretch: 1;
+                        item: root.presets[row * 2];
+                        edit-mode: root.preset-edit-mode;
+                        clicked(idx) => { root.preset-clicked(idx); }
+                    }
+
+                    PresetChip {
+                        horizontal-stretch: 1;
+                        item: root.presets[row * 2 + 1];
+                        edit-mode: root.preset-edit-mode;
+                        clicked(idx) => { root.preset-clicked(idx); }
+                    }
+                }
+            }
+        }
+    }
+}

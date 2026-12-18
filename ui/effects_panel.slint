@@ -1,0 +1,613 @@
+import { Theme } from "theme.slint";
+import { Strings } from "i18n.slint";
+import {
+    PanelCard,
+    AppButton,
+    TextLinkButton,
+    IconButton,
+    LedSlider,
+    StyledTextInput,
+} from "components.slint";
+
+export struct FavoriteEffectItem {
+    id: string,
+    name: string,
+    spec: string,
+    color1: color,
+    color2: color,
+    selected: bool,
+}
+
+component DualColorSlotCard inherits Rectangle {
+    in property <string> slot-title;
+    in property <string> brightness-label;
+    in property <color> slot-color: #ff6a00;
+    in-out property <string> hex-text: "#FF6A00";
+    in-out property <int> brightness: 100;
+
+    callback from-wheel-clicked();
+    callback swatch-clicked();
+    callback hex-committed(string);
+    callback brightness-changed(int);
+    callback brightness-committed(int);
+
+    border-radius: 12px;
+    background: Theme.surface-subtle;
+    border-width: 1px;
+    border-color: slot-color.with-alpha(0.36);
+
+    VerticalLayout {
+        padding: 13px;
+        spacing: 11px;
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            Text {
+                text: root.slot-title;
+                font-size: 13px;
+                font-weight: 700;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+            }
+
+            Rectangle { horizontal-stretch: 1; }
+
+            TextLinkButton {
+                label: Strings.effects-from-wheel;
+                clicked => { root.from-wheel-clicked(); }
+            }
+        }
+
+        // Color swatch picker button + HEX input
+        HorizontalLayout {
+            spacing: 10px;
+
+            Rectangle {
+                width: 46px;
+                height: 34px;
+                border-radius: 10px;
+                background: #12151f;
+                border-width: 1px;
+                border-color: swatch-ta.has-hover ? Theme.border-strong : Theme.swatch-border;
+                drop-shadow-color: root.slot-color.with-alpha(clamp(root.brightness / 100.0 * 0.42, 0.08, 0.42));
+                drop-shadow-blur: 12px;
+                clip: true;
+
+                Rectangle {
+                    width: parent.width;
+                    height: parent.height;
+                    background: root.slot-color.with-alpha(clamp(0.18 + (root.brightness / 100.0) * 0.82, 0.18, 1.0));
+                }
+
+                swatch-ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.swatch-clicked(); }
+                }
+            }
+
+            StyledTextInput {
+                horizontal-stretch: 1;
+                text <=> root.hex-text;
+                monospace: true;
+                font-size: 13px;
+                font-weight: 600;
+                accepted(v) => { root.hex-committed(v); }
+                focus-lost(v) => { root.hex-committed(v); }
+            }
+        }
+
+        // Per-slot brightness slider
+        VerticalLayout {
+            spacing: 6px;
+
+            HorizontalLayout {
+                Text {
+                    text: root.brightness-label;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                Text {
+                    text: root.brightness + "%";
+                    font-family: "Consolas";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+            }
+
+            LedSlider {
+                value <=> root.brightness;
+                minimum: 1;
+                maximum: 100;
+                accent-color: root.slot-color;
+                changed(v) => { root.brightness-changed(v); }
+                committed(v) => { root.brightness-committed(v); }
+            }
+        }
+    }
+}
+
+export component EffectsPanel inherits PanelCard {
+    in property <bool> effect-running: false;
+    in property <string> direction-label: "";
+    in property <string> live-readout: "";
+    in property <color> track-color1: #ff6a00;
+    in property <color> track-color2: #00c8ff;
+    in property <float> playhead-u: 0.0;
+    in property <color> playhead-color: #ff6a00;
+
+    in property <color> color1: #ff6a00;
+    in-out property <string> color1-hex: "#FF6A00";
+    in-out property <int> color1-brightness: 100;
+
+    in property <color> color2: #00c8ff;
+    in-out property <string> color2-hex: "#00C8FF";
+    in-out property <int> color2-brightness: 35;
+
+    in-out property <int> speed: 55;
+    in property <string> speed-label: "55% · 3.5 сек";
+
+    in property <[FavoriteEffectItem]> favorites;
+    in-out property <bool> fav-form-open: false;
+    in-out property <string> fav-name-draft: "";
+
+    callback swap-clicked();
+    callback toggle-running-clicked();
+
+    callback slot1-from-wheel();
+    callback slot1-swatch-clicked();
+    callback slot1-hex-committed(string);
+    callback slot1-brightness-changed(int);
+    callback slot1-brightness-committed(int);
+
+    callback slot2-from-wheel();
+    callback slot2-swatch-clicked();
+    callback slot2-hex-committed(string);
+    callback slot2-brightness-changed(int);
+    callback slot2-brightness-committed(int);
+
+    callback speed-changed(int);
+    callback speed-committed(int);
+
+    callback fav-save-submitted(string);
+    callback fav-load-clicked(string);
+    callback fav-update-clicked(string);
+    callback fav-delete-clicked(string);
+
+    card-border: effect-running ? Theme.accent-ui.with-alpha(0.46) : Theme.border-subtle;
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 15px;
+
+        // Header + Swap + Start/Stop
+        HorizontalLayout {
+            spacing: 10px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 2px;
+                alignment: center;
+
+                Text {
+                    text: Strings.effects-title;
+                    font-size: 15.5px;
+                    font-weight: 700;
+                    color: Theme.text-primary;
+                }
+
+                Text {
+                    text: Strings.effects-subtitle;
+                    font-size: 12px;
+                    color: Theme.text-muted;
+                    overflow: elide;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 7px;
+                alignment: end;
+
+                AppButton {
+                    label: "⇄";
+                    variant: 1;
+                    small: true;
+                    clicked => { root.swap-clicked(); }
+                }
+
+                AppButton {
+                    label: root.effect-running ? Strings.effects-stop : Strings.effects-start;
+                    variant: root.effect-running ? 2 : 0;
+                    small: true;
+                    clicked => { root.toggle-running-clicked(); }
+                }
+            }
+        }
+
+        // Live Ping-Pong Transition Preview Box
+        Rectangle {
+            border-radius: 12px;
+            background: Theme.bg-inset;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                padding-top: 11px;
+                padding-bottom: 13px;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 9px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        text: root.direction-label;
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: root.effect-running ? Theme.text-primary : Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    Text {
+                        text: root.live-readout;
+                        font-family: "Consolas";
+                        font-size: 11.5px;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                // Gradient track + running playhead
+                Rectangle {
+                    height: 22px;
+                    background: transparent;
+
+                    Rectangle {
+                        y: 3px;
+                        width: parent.width;
+                        height: 16px;
+                        border-radius: 8px;
+                        border-width: 1px;
+                        border-color: Theme.swatch-border;
+                        background: @linear-gradient(90deg, root.track-color1 0%, root.track-color2 100%);
+                    }
+
+                    if root.effect-running : Rectangle {
+                        x: clamp(
+                            (parent.width - 20px) * clamp(root.playhead-u, 0.0, 1.0),
+                            0px,
+                            max(0px, parent.width - 20px)
+                        );
+                        y: 1px;
+                        width: 20px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: root.playhead-color;
+                        border-width: 3px;
+                        border-color: #ffffff;
+                        drop-shadow-color: root.playhead-color.with-alpha(0.7);
+                        drop-shadow-blur: 12px;
+                    }
+                }
+            }
+        }
+
+        // Two Color Slots Side-by-Side
+        HorizontalLayout {
+            spacing: 10px;
+
+            DualColorSlotCard {
+                horizontal-stretch: 1;
+                slot-title: Strings.effects-color1;
+                brightness-label: Strings.effects-brightness1;
+                slot-color: root.color1;
+                hex-text <=> root.color1-hex;
+                brightness <=> root.color1-brightness;
+                from-wheel-clicked => { root.slot1-from-wheel(); }
+                swatch-clicked => { root.slot1-swatch-clicked(); }
+                hex-committed(v) => { root.slot1-hex-committed(v); }
+                brightness-changed(v) => { root.slot1-brightness-changed(v); }
+                brightness-committed(v) => { root.slot1-brightness-committed(v); }
+            }
+
+            DualColorSlotCard {
+                horizontal-stretch: 1;
+                slot-title: Strings.effects-color2;
+                brightness-label: Strings.effects-brightness2;
+                slot-color: root.color2;
+                hex-text <=> root.color2-hex;
+                brightness <=> root.color2-brightness;
+                from-wheel-clicked => { root.slot2-from-wheel(); }
+                swatch-clicked => { root.slot2-swatch-clicked(); }
+                hex-committed(v) => { root.slot2-hex-committed(v); }
+                brightness-changed(v) => { root.slot2-brightness-changed(v); }
+                brightness-committed(v) => { root.slot2-brightness-committed(v); }
+            }
+        }
+
+        // Transition Speed Block
+        Rectangle {
+            border-radius: 12px;
+            background: Theme.bg-inset;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
+
+            VerticalLayout {
+                padding-top: 11px;
+                padding-bottom: 11px;
+                padding-left: 14px;
+                padding-right: 14px;
+                spacing: 8px;
+
+                HorizontalLayout {
+                    Text {
+                        text: Strings.effects-speed;
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    Text {
+                        text: root.speed-label;
+                        font-family: "Consolas";
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: Theme.text-primary;
+                        vertical-alignment: center;
+                    }
+                }
+
+                LedSlider {
+                    value <=> root.speed;
+                    minimum: 1;
+                    maximum: 100;
+                    accent-color: Theme.accent-ui;
+                    changed(v) => { root.speed-changed(v); }
+                    committed(v) => { root.speed-committed(v); }
+                }
+            }
+        }
+
+        // Divider + Favorite Effects Section
+        Rectangle {
+            height: 1px;
+            background: Theme.border-subtle;
+        }
+
+        VerticalLayout {
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                Text {
+                    text: Strings.effects-favorites;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    y: (parent.height - 20px) / 2;
+                    min-width: 24px;
+                    height: 20px;
+                    border-radius: 10px;
+                    background: Theme.surface-card;
+
+                    HorizontalLayout {
+                        padding-left: 7px;
+                        padding-right: 7px;
+
+                        Text {
+                            text: root.favorites.length;
+                            font-family: "Consolas";
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.text-secondary;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                TextLinkButton {
+                    label: Strings.effects-add-favorite;
+                    active: root.fav-form-open;
+                    clicked => {
+                        root.fav-form-open = !root.fav-form-open;
+                        if (root.fav-form-open) {
+                            root.fav-name-draft = "";
+                        }
+                    }
+                }
+            }
+
+            // Inline Save Favorite Form
+            if root.fav-form-open : Rectangle {
+                border-radius: 12px;
+                background: Theme.bg-inset;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+
+                HorizontalLayout {
+                    padding: 9px;
+                    spacing: 7px;
+
+                    StyledTextInput {
+                        horizontal-stretch: 1;
+                        text <=> root.fav-name-draft;
+                        placeholder: Strings.effects-fav-placeholder;
+                        accepted(v) => { root.fav-save-submitted(v); }
+                    }
+
+                    AppButton {
+                        label: Strings.effects-save;
+                        variant: 0;
+                        small: true;
+                        clicked => { root.fav-save-submitted(root.fav-name-draft); }
+                    }
+
+                    AppButton {
+                        label: Strings.effects-cancel;
+                        variant: 3;
+                        small: true;
+                        clicked => {
+                            root.fav-form-open = false;
+                            root.fav-name-draft = "";
+                        }
+                    }
+                }
+            }
+
+            // Empty state or Favorites List
+            if root.favorites.length == 0 : Rectangle {
+                border-radius: 12px;
+                background: Theme.bg-inset;
+                border-width: 1px;
+                border-color: Theme.border-subtle;
+
+                HorizontalLayout {
+                    padding-top: 11px;
+                    padding-bottom: 11px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+
+                    Text {
+                        text: Strings.effects-fav-empty;
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            if root.favorites.length > 0 : VerticalLayout {
+                spacing: 7px;
+
+                for fx in root.favorites : Rectangle {
+                    height: 48px;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: fx.selected
+                        ? Theme.accent-ui.with-alpha(0.64)
+                        : (card-ta.has-hover ? Theme.border-strong : Theme.border-subtle);
+                    background: fx.selected
+                        ? Theme.accent-ui.with-alpha(0.11)
+                        : (card-ta.has-hover ? Theme.surface-card : Theme.surface-subtle);
+
+                    HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        spacing: 9px;
+
+                        // Clickable load area (loads without auto-starting)
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            background: transparent;
+
+                            HorizontalLayout {
+                                spacing: 10px;
+
+                                // Two-color gradient swatch
+                                Rectangle {
+                                    y: (parent.height - 24px) / 2;
+                                    width: 44px;
+                                    height: 24px;
+                                    border-radius: 7px;
+                                    border-width: 1px;
+                                    border-color: Theme.swatch-border;
+                                    background: @linear-gradient(90deg, fx.color1 0%, fx.color2 100%);
+                                }
+
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 2px;
+
+                                    Text {
+                                        text: fx.name;
+                                        font-size: 12.5px;
+                                        font-weight: 700;
+                                        color: Theme.text-primary;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: fx.spec;
+                                        font-family: "Consolas";
+                                        font-size: 10.5px;
+                                        color: Theme.text-secondary;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+
+                            card-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.fav-load-clicked(fx.id); }
+                            }
+                        }
+
+                        // Action buttons: Overwrite (↻) and Delete (×)
+                        HorizontalLayout {
+                            spacing: 4px;
+                            alignment: end;
+
+                            IconButton {
+                                y: (parent.height - self.height) / 2;
+                                btn-size: 26px;
+                                corner: 7px;
+                                clicked => { root.fav-update-clicked(fx.id); }
+
+                                Text {
+                                    text: "↻";
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-secondary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            IconButton {
+                                y: (parent.height - self.height) / 2;
+                                btn-size: 26px;
+                                corner: 7px;
+                                danger-hover: true;
+                                clicked => { root.fav-delete-clicked(fx.id); }
+
+                                Text {
+                                    text: "×";
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: Theme.text-secondary;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,106 @@
+// Reactive UI Strings Global — updated atomically from Rust on language switch
+
+export global Strings {
+    in-out property <string> doc-title: "RGB BLEDOM — Bluetooth пульт для LED-ленты";
+    in-out property <string> brand-subtitle: "Bluetooth LED-контроллер";
+
+    // Header
+    in-out property <string> btn-connect: "Подключить";
+    in-out property <string> btn-all-ble: "Все BLE";
+    in-out property <string> btn-disconnect: "Отключить";
+    in-out property <string> btn-settings: "Настройки";
+
+    // Adapter / Reconnect / Unsupported banners
+    in-out property <string> adapter-retry: "Проверить";
+    in-out property <string> reconnect-title: "Соединение потеряно";
+    in-out property <string> reconnect-btn: "Переподключить";
+    in-out property <string> reconnect-dismiss: "Скрыть";
+    in-out property <string> unsupported-title: "Несовместимый BLE-контроллер";
+    in-out property <string> unsupported-body: "На выбранном устройстве не найдена характеристика для управления светодиодной лентой. Убедитесь, что выбрана именно RGB-лента (LEDBLE, Triones, ELK-BLEDOM, MELK).";
+
+    // Strip visualizer
+    in-out property <string> strip-title: "ИНДИКАТОР СОСТОЯНИЯ ЛЕНТЫ";
+
+    // Light control
+    in-out property <string> light-title: "Управление светом";
+    in-out property <string> light-subtitle: "Цвет, яркость и быстрые пресеты";
+    in-out property <string> light-power-on: "Включено";
+    in-out property <string> light-power-off: "Выключено";
+    in-out property <string> light-brightness: "Яркость";
+    in-out property <string> light-presets: "Быстрые пресеты";
+    in-out property <string> light-preset-edit: "Перезаписать";
+    in-out property <string> light-preset-done: "Готово";
+    in-out property <string> light-preset-reset: "Сбросить";
+    in-out property <string> light-preset-edit-hint: "Нажмите на любой пресет ниже, чтобы сохранить в него текущий выбранный цвет.";
+    in-out property <string> light-preset-save-badge: "Записать";
+
+    // Dynamic effects
+    in-out property <string> effects-title: "Динамические эффекты";
+    in-out property <string> effects-subtitle: "Плавный цикл Цвет 1 ⇄ Цвет 2 с переходом яркости";
+    in-out property <string> effects-start: "Запустить";
+    in-out property <string> effects-stop: "Остановить";
+    in-out property <string> effects-color1: "Цвет 1";
+    in-out property <string> effects-color2: "Цвет 2";
+    in-out property <string> effects-from-wheel: "С круга";
+    in-out property <string> effects-brightness1: "Яркость 1";
+    in-out property <string> effects-brightness2: "Яркость 2";
+    in-out property <string> effects-speed: "Скорость перехода";
+    in-out property <string> effects-favorites: "Избранные эффекты";
+    in-out property <string> effects-add-favorite: "★ В избранное";
+    in-out property <string> effects-fav-placeholder: "Название эффекта (напр.: Закат, Ночник, Неон)";
+    in-out property <string> effects-save: "Сохранить";
+    in-out property <string> effects-cancel: "Отмена";
+    in-out property <string> effects-fav-empty: "Нажмите «★ В избранное», чтобы сохранить текущую пару цветов, яркости и скорость.";
+
+    // Slot color picker modal
+    in-out property <string> color-picker-done: "Применить";
+    in-out property <string> color-picker-cancel: "Отмена";
+
+    // Calibration
+    in-out property <string> calibration-title: "Калибровка RGB";
+    in-out property <string> calibration-subtitle: "Порядок цветовых каналов ленты";
+    in-out property <string> calibration-note: "Если при выборе красного лента светится зелёным или синим — переключите порядок каналов (настройка сохраняется автоматически).";
+
+    // Sleep timer
+    in-out property <string> timer-title: "Таймер сна";
+    in-out property <string> timer-subtitle: "Автоматическое выключение ленты";
+    in-out property <string> timer-min15: "15 мин";
+    in-out property <string> timer-min30: "30 мин";
+    in-out property <string> timer-min60: "60 мин";
+    in-out property <string> timer-custom-placeholder: "Мин (1–720)";
+    in-out property <string> timer-start: "Запустить";
+    in-out property <string> timer-remaining: "До выключения";
+    in-out property <string> timer-cancel: "Отменить";
+
+    // BLE Picker modal
+    in-out property <string> ble-picker-title: "Поиск Bluetooth-устройств";
+    in-out property <string> ble-picker-tab-quick: "LED-ленты";
+    in-out property <string> ble-picker-tab-all: "Все BLE";
+    in-out property <string> ble-picker-footer-hint: "Список обновляется автоматически";
+    in-out property <string> ble-picker-cancel: "Отмена";
+    in-out property <string> ble-picker-select: "Выбрать";
+
+    // Settings modal
+    in-out property <string> settings-title: "Настройки";
+    in-out property <string> settings-subtitle: "Оформление, язык и конфигурация приложения";
+    in-out property <string> settings-close: "Закрыть";
+    in-out property <string> settings-theme-label: "Тема оформления";
+    in-out property <string> settings-theme-system: "Системная";
+    in-out property <string> settings-theme-light: "Светлая";
+    in-out property <string> settings-theme-dark: "Тёмная";
+    in-out property <string> settings-theme-hint: "";
+    in-out property <string> settings-lang-label: "Язык интерфейса";
+    in-out property <string> settings-lang-system: "Системный";
+    in-out property <string> settings-lang-ru: "Русский";
+    in-out property <string> settings-lang-en: "English";
+    in-out property <string> settings-lang-hint: "";
+    in-out property <string> settings-auto-reconnect-label: "Автопереподключение Bluetooth";
+    in-out property <string> settings-auto-reconnect-desc: "Автоматически восстанавливать связь при неожиданном обрыве соединения";
+    in-out property <string> settings-config-label: "Конфигурация приложения";
+    in-out property <string> settings-config-desc: "Конфигурация хранится внутри %APPDATA%\\RGB BLEDOM\\config.json — файлы рядом с программой и на рабочем столе не создаются.";
+    in-out property <string> settings-clear-btn: "Очистить конфиг";
+    in-out property <string> settings-clear-confirm-text: "Сбросить все сохранённые настройки (цвет, пресеты, избранные эффекты, калибровку, тему и язык) к значениям по умолчанию?";
+    in-out property <string> settings-clear-cancel: "Отмена";
+    in-out property <string> settings-clear-yes: "Сбросить всё";
+    in-out property <string> settings-version-tag: "RGB BLEDOM v2.0.0";
+}

@@ -1,0 +1,65 @@
+[package]
+name = "rgb-bledom"
+version = "2.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+authors = ["kulykp47"]
+description = "Native portable Windows Bluetooth LE controller for RGB LED strips (LEDBLE / Triones / ELK-BLEDOM)"
+repository = "https://github.com/kulykp47/rgb_bledom"
+
+[lib]
+name = "rgb_bledom"
+path = "src/lib.rs"
+
+[[bin]]
+name = "rgb-bledom"
+path = "src/main.rs"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2",
+    "backend-winit",
+    "renderer-femtovg",
+    "renderer-software",
+    "software-renderer-systemfonts",
+    "raw-window-handle-06",
+    "accessibility",
+] }
+btleplug = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+futures = "0.3"
+uuid = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+directories = "6"
+arboard = { version = "3", default-features = false }
+sys-locale = "0.3"
+raw-window-handle = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
+panic = "abort"
