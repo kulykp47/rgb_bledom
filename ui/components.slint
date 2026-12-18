@@ -384,7 +384,7 @@ export component LedSlider inherits Rectangle {
                     root.value = next;
                 }
                 root.changed(next);
-            } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+            } else if ((ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up) || ev.kind == PointerEventKind.cancel) {
                 let next = root.compute-value(self.mouse-x);
                 root.value = next;
                 root.committed(next);

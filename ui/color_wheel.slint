@@ -91,7 +91,7 @@ export component ColorWheelWidget inherits Rectangle {
         pointer-event(ev) => {
             if (ev.button == PointerEventButton.left && ev.kind == PointerEventKind.down) {
                 root.wheel-pointer(self.mouse-x / 1px, self.mouse-y / 1px, root.wheel-size / 1px, false);
-            } else if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+            } else if ((ev.button == PointerEventButton.left && ev.kind == PointerEventKind.up) || ev.kind == PointerEventKind.cancel) {
                 root.wheel-pointer(self.mouse-x / 1px, self.mouse-y / 1px, root.wheel-size / 1px, true);
             }
         }

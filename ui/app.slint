@@ -253,13 +253,13 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Main Scrollable Viewport
+    // Main Scrollable Viewport (mouse-wheel only; drag panning disabled so wheel & sliders drag smoothly)
     main-flick := Flickable {
         width: parent.width;
         height: parent.height;
         content-width: self.width;
         content-height: max(self.height, content-shell.preferred-height);
-        interactive: true;
+        interactive: false;
 
         content-shell := VerticalLayout {
             x: max(0px, (parent.width - min(1160px, parent.width)) / 2);
