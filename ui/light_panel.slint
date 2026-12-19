@@ -32,26 +32,40 @@ component PresetChip inherits Rectangle {
     background: item.active && !edit-mode ? Theme.accent-ui.with-alpha(0.13)
         : (ta.has-hover ? Theme.surface-card : Theme.surface-subtle);
 
-    animate background { duration: 140ms; }
-    animate border-color { duration: 140ms; }
-
     HorizontalLayout {
         padding-left: 10px;
         padding-right: 10px;
         spacing: 9px;
         alignment: start;
 
-        // Swatch dot
+        // Swatch dot with zero-FBO soft radial halo
         Rectangle {
             y: (parent.height - 20px) / 2;
             width: 20px;
             height: 20px;
-            border-radius: 10px;
-            background: root.item.color;
-            border-width: 1px;
-            border-color: Theme.swatch-border;
-            drop-shadow-color: root.item.color.with-alpha(0.45);
-            drop-shadow-blur: 8px;
+            background: transparent;
+
+            Rectangle {
+                x: -5px;
+                y: -5px;
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                background: @radial-gradient(
+                    circle,
+                    root.item.color.with-alpha(0.38) 0%,
+                    transparent 100%
+                );
+            }
+
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                background: root.item.color;
+                border-width: 1px;
+                border-color: Theme.swatch-border;
+            }
         }
 
         Text {
@@ -152,39 +166,51 @@ export component LightControlPanel inherits PanelCard {
                     vertical-alignment: center;
                 }
 
-                // 56x56 Glowing Power Button
+                // 56x56 Glowing Power Button (zero-FBO 2-stop radial halo, instant color tracking)
                 Rectangle {
                     width: 56px;
                     height: 56px;
-                    border-radius: 28px;
-                    border-width: 1.5px;
-                    border-color: root.power-on
-                        ? Theme.accent-ui.with-alpha(0.8)
-                        : Theme.border-strong;
-                    background: root.power-on
-                        ? (Theme.is-light
-                            ? Theme.accent-ui
-                            : @radial-gradient(circle, Theme.led-color.with-alpha(0.42) 0%, #141824 85%))
-                        : Theme.power-off-bg;
-                    drop-shadow-color: root.power-on
-                        ? Theme.led-color.with-alpha(clamp(0.28 + Theme.led-brightness * 0.32, 0.0, 0.65))
-                        : transparent;
-                    drop-shadow-blur: root.power-on ? 24px : 0px;
+                    background: transparent;
 
-                    animate background { duration: 200ms; }
-                    animate border-color { duration: 200ms; }
-
-                    PowerIcon {
-                        x: (parent.width - self.width) / 2;
-                        y: (parent.height - self.height) / 2;
-                        icon-color: root.power-on
-                            ? #ffffff
-                            : (power-ta.has-hover ? Theme.text-primary : Theme.text-muted);
+                    if root.power-on : Rectangle {
+                        x: -18px;
+                        y: -18px;
+                        width: 92px;
+                        height: 92px;
+                        border-radius: 46px;
+                        background: @radial-gradient(
+                            circle,
+                            Theme.led-color.with-alpha(clamp(0.26 + Theme.led-brightness * 0.30, 0.0, 0.56)) 0%,
+                            transparent 100%
+                        );
                     }
 
-                    power-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.power-toggled(); }
+                    Rectangle {
+                        width: 56px;
+                        height: 56px;
+                        border-radius: 28px;
+                        border-width: 1.5px;
+                        border-color: root.power-on
+                            ? Theme.accent-ui.with-alpha(0.8)
+                            : Theme.border-strong;
+                        background: root.power-on
+                            ? (Theme.is-light
+                                ? Theme.accent-ui
+                                : @radial-gradient(circle, Theme.led-color.with-alpha(0.42) 0%, #141824 100%))
+                            : Theme.power-off-bg;
+
+                        PowerIcon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            icon-color: root.power-on
+                                ? #ffffff
+                                : (power-ta.has-hover ? Theme.text-primary : Theme.text-muted);
+                        }
+
+                        power-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.power-toggled(); }
+                        }
                     }
                 }
             }
@@ -219,17 +245,34 @@ export component LightControlPanel inherits PanelCard {
                 padding-right: 12px;
                 spacing: 8px;
 
-                // Swatch preview
+                // Swatch preview with zero-FBO glow halo
                 Rectangle {
                     y: (parent.height - 24px) / 2;
                     width: 24px;
                     height: 24px;
-                    border-radius: 7px;
-                    background: root.static-color;
-                    border-width: 1px;
-                    border-color: Theme.swatch-border;
-                    drop-shadow-color: Theme.led-active ? root.static-color.with-alpha(0.45) : transparent;
-                    drop-shadow-blur: 10px;
+                    background: transparent;
+
+                    if Theme.led-active : Rectangle {
+                        x: -5px;
+                        y: -5px;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: 17px;
+                        background: @radial-gradient(
+                            circle,
+                            root.static-color.with-alpha(0.38) 0%,
+                            transparent 100%
+                        );
+                    }
+
+                    Rectangle {
+                        width: 24px;
+                        height: 24px;
+                        border-radius: 7px;
+                        background: root.static-color;
+                        border-width: 1px;
+                        border-color: Theme.swatch-border;
+                    }
                 }
 
                 // Editable HEX input

@@ -3753,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "rgb-bledom"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "arboard",
  "btleplug",

@@ -95,6 +95,7 @@ struct AppState {
 
     next_toast_id: i32,
     toasts: Rc<VecModel<ToastItem>>,
+    presets_model: Rc<VecModel<PresetItem>>,
 
     ble_cmd_tx: mpsc::UnboundedSender<BleCommand>,
     effect_shared: Arc<Mutex<EffectShared>>,
@@ -552,26 +553,54 @@ impl AppState {
     }
 
     fn refresh_presets_ui(&self, app: &AppWindow) {
-        let current_hex = rgb_to_hex(self.config.rgb);
+        let current_rgb = self.config.rgb;
         let items: Vec<PresetItem> = self
             .config
             .presets
             .iter()
             .enumerate()
             .map(|(i, p)| {
-                let hex = rgb_to_hex(p.rgb());
-                let active = !self.preset_edit_mode && hex == current_hex;
+                let p_rgb = p.rgb();
+                let hex = rgb_to_hex(p_rgb);
+                let active = !self.preset_edit_mode && p_rgb == current_rgb;
                 PresetItem {
                     index: i as i32,
                     name: preset_display_name(self.resolved_lang, &p.id, &p.name).into(),
                     hex: hex.into(),
-                    color: to_slint_color(p.rgb()),
+                    color: to_slint_color(p_rgb),
                     active,
                 }
             })
             .collect();
-        app.set_presets(ModelRc::new(VecModel::from(items)));
+
+        if self.presets_model.row_count() != items.len() {
+            self.presets_model.set_vec(items);
+        } else {
+            for (i, item) in items.into_iter().enumerate() {
+                if self.presets_model.row_data(i).as_ref() != Some(&item) {
+                    self.presets_model.set_row_data(i, item);
+                }
+            }
+        }
         app.set_preset_edit_mode(self.preset_edit_mode);
+    }
+
+    /// Lightweight zero-allocation active-state sync used during Color Wheel drags.
+    fn sync_presets_active_only(&self) {
+        let current_rgb = self.config.rgb;
+        let row_count = self.presets_model.row_count();
+        for (i, p) in self.config.presets.iter().enumerate() {
+            if i >= row_count {
+                break;
+            }
+            let should_be_active = !self.preset_edit_mode && p.rgb() == current_rgb;
+            if let Some(mut row) = self.presets_model.row_data(i)
+                && row.active != should_be_active
+            {
+                row.active = should_be_active;
+                self.presets_model.set_row_data(i, row);
+            }
+        }
     }
 
     fn refresh_effects_ui(&self, app: &AppWindow, sync_hex_inputs: bool) {
@@ -863,6 +892,9 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
     let timer_notify = Arc::new(Notify::new());
 
     let initial_auto_reconnect = config.auto_reconnect;
+    let presets_model = Rc::new(VecModel::default());
+    app.set_presets(ModelRc::from(presets_model.clone()));
+
     let state = Rc::new(RefCell::new(AppState {
         config_path,
         config,
@@ -885,6 +917,7 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
         slot_picker_rgb: Rgb::new(255, 106, 0),
         next_toast_id: 1,
         toasts: Rc::new(VecModel::default()),
+        presets_model,
         ble_cmd_tx: ble_cmd_tx.clone(),
         effect_shared: effect_shared.clone(),
         effect_notify: effect_notify.clone(),
@@ -1567,28 +1600,35 @@ fn wire_callbacks(app: &AppWindow, state: &Rc<RefCell<AppState>>) {
             let mut s = st.borrow_mut();
             let (hue, sat) = wheel_coords_to_hsv(x, y, size, 16.0);
             let rgb = hsv_to_rgb(hue, sat, 1.0);
-            s.config.rgb = rgb;
-
+            let prev_rgb = s.config.rgb;
             let was_effect = s.effect_mode;
-            if was_effect {
-                s.stop_dual_effect(&app, false);
-            }
-            if !s.power {
-                s.power = true;
-                s.send_power(true);
-            }
-            if was_effect
-                && s.ble_snapshot.is_connected
-                && s.ble_snapshot.active_profile == ProtocolProfile::ElkBledom
-            {
-                s.send_current_brightness(false);
-            }
+            let was_power = s.power;
 
+            // Always move thumb immediately at full display refresh rate
             app.set_wheel_hue(hue);
             app.set_wheel_sat(sat);
-            s.refresh_static_ui(&app, false);
-            s.refresh_presets_ui(&app);
-            s.send_current_color(true);
+
+            if rgb != prev_rgb || was_effect || !was_power {
+                s.config.rgb = rgb;
+
+                if was_effect {
+                    s.stop_dual_effect(&app, false);
+                }
+                if !s.power {
+                    s.power = true;
+                    s.send_power(true);
+                }
+                if was_effect
+                    && s.ble_snapshot.is_connected
+                    && s.ble_snapshot.active_profile == ProtocolProfile::ElkBledom
+                {
+                    s.send_current_brightness(false);
+                }
+
+                s.refresh_static_ui(&app, false);
+                s.sync_presets_active_only();
+                s.send_current_color(true);
+            }
             if is_final {
                 s.save_config();
             }
@@ -1816,11 +1856,13 @@ fn wire_callbacks(app: &AppWindow, state: &Rc<RefCell<AppState>>) {
             let mut s = st.borrow_mut();
             let (hue, sat) = wheel_coords_to_hsv(x, y, size, 16.0);
             let rgb = hsv_to_rgb(hue, sat, 1.0);
-            s.slot_picker_rgb = rgb;
             app.set_slot_picker_hue(hue);
             app.set_slot_picker_sat(sat);
-            app.set_slot_picker_color(to_slint_color(rgb));
-            app.set_slot_picker_hex(rgb_to_hex(rgb).into());
+            if rgb != s.slot_picker_rgb {
+                s.slot_picker_rgb = rgb;
+                app.set_slot_picker_color(to_slint_color(rgb));
+                app.set_slot_picker_hex(rgb_to_hex(rgb).into());
+            }
         });
     }
     {

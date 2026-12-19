@@ -14,9 +14,6 @@ component ChannelOrderBtn inherits Rectangle {
         : (ta.has-hover ? Theme.border-strong : Theme.border-subtle);
     background: active ? Theme.active-chip-bg : Theme.bg-inset;
 
-    animate background { duration: 140ms; }
-    animate border-color { duration: 140ms; }
-
     Text {
         text: root.order-code;
         font-family: "Consolas";

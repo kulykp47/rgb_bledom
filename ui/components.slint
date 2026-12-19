@@ -178,6 +178,54 @@ export component MoonIcon inherits Path {
     commands: "M 21 12.79 A 9 9 0 1 1 11.21 3 A 7 7 0 0 0 21 12.79 Z";
 }
 
+export component SwapIcon inherits Path {
+    in property <color> icon-color: Theme.text-primary;
+    width: 15px;
+    height: 15px;
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: icon-color;
+    stroke-width: 2px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    commands: "M 4 8 L 20 8 M 16 4 L 20 8 L 16 12 M 20 16 L 4 16 M 8 12 L 4 16 L 8 20";
+}
+
+export component RefreshIcon inherits Path {
+    in property <color> icon-color: Theme.text-secondary;
+    width: 13px;
+    height: 13px;
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: icon-color;
+    stroke-width: 2.1px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    commands: "M 20 12 A 8 8 0 1 1 17.66 6.34 L 20 8.5 M 20 4 L 20 8.5 L 15.5 8.5";
+}
+
+export component CloseIcon inherits Path {
+    in property <color> icon-color: Theme.text-secondary;
+    width: 11px;
+    height: 11px;
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: icon-color;
+    stroke-width: 2.3px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    commands: "M 6 6 L 18 18 M 18 6 L 6 18";
+}
+
 // Elevated Glass Card Container
 export component PanelCard inherits Rectangle {
     in property <length> corner-radius: 20px;
@@ -214,9 +262,6 @@ export component AppButton inherits Rectangle {
         : variant == 2 ? (ta.has-hover && enabled ? Theme.btn-danger-hover : Theme.btn-danger-bg)
         : variant == 3 ? (ta.has-hover && enabled ? Theme.surface-card : transparent)
         : (ta.has-hover && enabled ? Theme.surface-hover : Theme.surface-card);
-
-    animate background { duration: 150ms; }
-    animate border-color { duration: 150ms; }
 
     HorizontalLayout {
         padding-left: small ? 12px : 14px;
@@ -346,6 +391,24 @@ export component LedSlider inherits Rectangle {
         }
     }
 
+    // Zero-FBO soft circular shadow behind thumb (prevents BoxShadowCache churn on accent color change)
+    Rectangle {
+        width: root.thumb-size + 10px;
+        height: root.thumb-size + 10px;
+        x: clamp(
+            (parent.width - root.thumb-size) * root.ratio,
+            0px,
+            max(0px, parent.width - root.thumb-size)
+        ) - 5px;
+        y: (parent.height - self.height) / 2 + 2px;
+        border-radius: self.width / 2;
+        background: @radial-gradient(
+            circle,
+            #0000004a 0%,
+            transparent 100%
+        );
+    }
+
     // Circular Thumb
     Rectangle {
         x: clamp(
@@ -360,12 +423,9 @@ export component LedSlider inherits Rectangle {
         background: #ffffff;
         border-width: 3px;
         border-color: root.accent-color;
-        drop-shadow-color: #00000055;
-        drop-shadow-blur: 8px;
-        drop-shadow-offset-y: 2px;
 
-        animate width { duration: 90ms; }
-        animate height { duration: 90ms; }
+        animate width { duration: 75ms; }
+        animate height { duration: 75ms; }
     }
 
     function compute-value(mx: length) -> int {

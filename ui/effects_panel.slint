@@ -7,6 +7,9 @@ import {
     IconButton,
     LedSlider,
     StyledTextInput,
+    SwapIcon,
+    RefreshIcon,
+    CloseIcon,
 } from "components.slint";
 
 export struct FavoriteEffectItem {
@@ -70,8 +73,6 @@ component DualColorSlotCard inherits Rectangle {
                 background: #12151f;
                 border-width: 1px;
                 border-color: swatch-ta.has-hover ? Theme.border-strong : Theme.swatch-border;
-                drop-shadow-color: root.slot-color.with-alpha(clamp(root.brightness / 100.0 * 0.42, 0.08, 0.42));
-                drop-shadow-blur: 12px;
                 clip: true;
 
                 Rectangle {
@@ -181,7 +182,18 @@ export component EffectsPanel inherits PanelCard {
     callback fav-update-clicked(string);
     callback fav-delete-clicked(string);
 
-    card-border: effect-running ? Theme.accent-ui.with-alpha(0.46) : Theme.border-subtle;
+    // Keep PanelCard's own border static so its 24px drop-shadow stays cached during dynamic effects;
+    // draw the active accent border on a lightweight non-shadowed overlay rectangle instead.
+    if root.effect-running : Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        border-radius: parent.corner-radius;
+        border-width: 1px;
+        border-color: Theme.accent-ui.with-alpha(0.46);
+        background: transparent;
+    }
 
     VerticalLayout {
         padding: 18px;
@@ -215,11 +227,16 @@ export component EffectsPanel inherits PanelCard {
                 spacing: 7px;
                 alignment: end;
 
-                AppButton {
-                    label: "⇄";
-                    variant: 1;
-                    small: true;
+                IconButton {
+                    btn-size: 32px;
+                    corner: 9px;
+                    bordered: true;
                     clicked => { root.swap-clicked(); }
+
+                    SwapIcon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                    }
                 }
 
                 AppButton {
@@ -292,12 +309,30 @@ export component EffectsPanel inherits PanelCard {
                         y: 1px;
                         width: 20px;
                         height: 20px;
-                        border-radius: 10px;
-                        background: root.playhead-color;
-                        border-width: 3px;
-                        border-color: #ffffff;
-                        drop-shadow-color: root.playhead-color.with-alpha(0.7);
-                        drop-shadow-blur: 12px;
+                        background: transparent;
+
+                        // Zero-FBO radial glow behind playhead
+                        Rectangle {
+                            x: -7px;
+                            y: -7px;
+                            width: 34px;
+                            height: 34px;
+                            border-radius: 17px;
+                            background: @radial-gradient(
+                                circle,
+                                root.playhead-color.with-alpha(0.62) 0%,
+                                transparent 100%
+                            );
+                        }
+
+                        Rectangle {
+                            width: 20px;
+                            height: 20px;
+                            border-radius: 10px;
+                            background: root.playhead-color;
+                            border-width: 3px;
+                            border-color: #ffffff;
+                        }
                     }
                 }
             }
@@ -567,7 +602,7 @@ export component EffectsPanel inherits PanelCard {
                             }
                         }
 
-                        // Action buttons: Overwrite (↻) and Delete (×)
+                        // Action buttons: Overwrite and Delete (crisp vector icons)
                         HorizontalLayout {
                             spacing: 4px;
                             alignment: end;
@@ -578,13 +613,9 @@ export component EffectsPanel inherits PanelCard {
                                 corner: 7px;
                                 clicked => { root.fav-update-clicked(fx.id); }
 
-                                Text {
-                                    text: "↻";
-                                    font-size: 13px;
-                                    font-weight: 600;
-                                    color: Theme.text-secondary;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                RefreshIcon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
                                 }
                             }
 
@@ -595,13 +626,9 @@ export component EffectsPanel inherits PanelCard {
                                 danger-hover: true;
                                 clicked => { root.fav-delete-clicked(fx.id); }
 
-                                Text {
-                                    text: "×";
-                                    font-size: 15px;
-                                    font-weight: 700;
-                                    color: Theme.text-secondary;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
+                                CloseIcon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
                                 }
                             }
                         }

@@ -22,17 +22,17 @@ export component ColorWheelWidget inherits Rectangle {
     height: wheel-size;
     background: transparent;
 
-    // Soft ambient radial glow behind the color wheel
+    // Soft ambient radial glow behind the color wheel (2-stop 0%->100% pure shader path, zero textures)
     if show-ambient-halo && Theme.led-active : Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: wheel-size * 0.94;
-        height: wheel-size * 0.94;
+        width: wheel-size * 0.92;
+        height: wheel-size * 0.92;
         border-radius: self.width / 2;
         background: @radial-gradient(
             circle,
             Theme.led-color.with-alpha(Theme.is-light ? 0.16 : 0.24) 0%,
-            Theme.led-color.with-alpha(0.0) 74%
+            Theme.led-color.with-alpha(0.0) 100%
         );
     }
 
@@ -58,6 +58,20 @@ export component ColorWheelWidget inherits Rectangle {
         border-color: Theme.is-light ? #0f172a24 : #ffffff29;
     }
 
+    // Zero-FBO soft shadow disk behind draggable thumb (no GPU blur pass on press/drag)
+    Rectangle {
+        width: root.thumb-diameter + 14px;
+        height: root.thumb-diameter + 14px;
+        x: root.thumb-cx - self.width / 2;
+        y: root.thumb-cy - self.height / 2 + 2px;
+        border-radius: self.width / 2;
+        background: @radial-gradient(
+            circle,
+            Theme.is-light ? #0f172a48 : #00000078 0%,
+            transparent 100%
+        );
+    }
+
     // Draggable vector thumb
     Rectangle {
         x: root.thumb-cx - root.thumb-diameter / 2;
@@ -66,12 +80,9 @@ export component ColorWheelWidget inherits Rectangle {
         height: root.thumb-diameter;
         border-radius: root.thumb-diameter / 2;
         background: #ffffff;
-        drop-shadow-color: Theme.is-light ? #0f172a52 : #0000008c;
-        drop-shadow-blur: 10px;
-        drop-shadow-offset-y: 2px;
 
-        animate width { duration: 90ms; }
-        animate height { duration: 90ms; }
+        animate width { duration: 75ms; }
+        animate height { duration: 75ms; }
 
         Rectangle {
             x: 3px;

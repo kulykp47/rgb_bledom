@@ -14,9 +14,8 @@ export component LedStripCard inherits PanelCard {
         ? strip-color.with-alpha(clamp(0.22 + strip-level * 0.78, 0.22, 1.0))
         : #ffffff0f;
     property <color> diode-glow: lit
-        ? strip-color.with-alpha(clamp(strip-level * 0.76, 0.0, 0.76))
+        ? strip-color.with-alpha(clamp(strip-level * 0.56, 0.0, 0.56))
         : transparent;
-    property <length> glow-blur: lit ? (5px + strip-level * 14px) : 0px;
 
     corner-radius: 16px;
 
@@ -51,7 +50,7 @@ export component LedStripCard inherits PanelCard {
             }
         }
 
-        // Dark strip rail with ambient diffuser + 24 LED diodes
+        // Dark strip rail with ambient diffuser + 24 LED diodes (zero-FBO pure shader glows)
         Rectangle {
             height: 34px;
             border-radius: 12px;
@@ -60,7 +59,7 @@ export component LedStripCard inherits PanelCard {
             border-color: #ffffff14;
             clip: true;
 
-            // Ambient strip glow inside track
+            // Ambient strip glow inside track (2-stop 0%->100% pure shader path)
             if root.lit : Rectangle {
                 x: 0px;
                 y: 0px;
@@ -69,26 +68,46 @@ export component LedStripCard inherits PanelCard {
                 background: @radial-gradient(
                     circle,
                     root.strip-color.with-alpha(clamp(root.strip-level * 0.28, 0.0, 0.28)) 0%,
-                    transparent 78%
+                    transparent 100%
                 );
             }
 
             HorizontalLayout {
                 padding-left: 14px;
                 padding-right: 14px;
-                padding-top: 11px;
-                padding-bottom: 11px;
+                padding-top: 3px;
+                padding-bottom: 3px;
                 spacing: 6px;
 
                 for _[i] in 24 : Rectangle {
                     horizontal-stretch: 1;
-                    height: 10px;
-                    border-radius: 4px;
-                    background: root.diode-fill;
-                    border-width: 1px;
-                    border-color: #ffffff1f;
-                    drop-shadow-color: root.diode-glow;
-                    drop-shadow-blur: root.glow-blur;
+                    height: 28px;
+                    background: transparent;
+
+                    // Soft diode bloom halo (zero FBOs, zero Gaussian blur passes)
+                    if root.lit : Rectangle {
+                        x: -6px;
+                        y: 0px;
+                        width: parent.width + 12px;
+                        height: parent.height;
+                        background: @radial-gradient(
+                            circle,
+                            root.diode-glow 0%,
+                            transparent 100%
+                        );
+                    }
+
+                    // Crisp diode pill
+                    Rectangle {
+                        x: 0px;
+                        y: (parent.height - 10px) / 2;
+                        width: parent.width;
+                        height: 10px;
+                        border-radius: 4px;
+                        background: root.diode-fill;
+                        border-width: 1px;
+                        border-color: #ffffff1f;
+                    }
                 }
             }
         }
