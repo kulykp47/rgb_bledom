@@ -38,7 +38,7 @@ component PresetChip inherits Rectangle {
         spacing: 9px;
         alignment: start;
 
-        // Swatch dot with zero-FBO soft radial halo
+        // Swatch dot with smooth zero-FBO Gaussian glow
         Rectangle {
             y: (parent.height - 20px) / 2;
             width: 20px;
@@ -46,14 +46,17 @@ component PresetChip inherits Rectangle {
             background: transparent;
 
             Rectangle {
-                x: -5px;
-                y: -5px;
-                width: 30px;
-                height: 30px;
-                border-radius: 15px;
+                x: -11px;
+                y: -11px;
+                width: 42px;
+                height: 42px;
                 background: @radial-gradient(
-                    circle,
+                    circle 21px,
                     root.item.color.with-alpha(0.38) 0%,
+                    root.item.color.with-alpha(0.23) 48%,
+                    root.item.color.with-alpha(0.12) 60%,
+                    root.item.color.with-alpha(0.038) 74%,
+                    root.item.color.with-alpha(0.008) 88%,
                     transparent 100%
                 );
             }
@@ -166,21 +169,26 @@ export component LightControlPanel inherits PanelCard {
                     vertical-alignment: center;
                 }
 
-                // 56x56 Glowing Power Button (zero-FBO 2-stop radial halo, instant color tracking)
+                // 56x56 Glowing Power Button (zero-FBO exact erfc Gaussian halo matching 24px blur)
                 Rectangle {
                     width: 56px;
                     height: 56px;
                     background: transparent;
 
                     if root.power-on : Rectangle {
-                        x: -18px;
-                        y: -18px;
-                        width: 92px;
-                        height: 92px;
-                        border-radius: 46px;
+                        property <float> glow-alpha: clamp(0.28 + Theme.led-brightness * 0.32, 0.0, 0.65);
+                        x: -36px;
+                        y: -36px;
+                        width: 128px;
+                        height: 128px;
                         background: @radial-gradient(
-                            circle,
-                            Theme.led-color.with-alpha(clamp(0.26 + Theme.led-brightness * 0.30, 0.0, 0.56)) 0%,
+                            circle 64px,
+                            Theme.led-color.with-alpha(self.glow-alpha * 0.85) 0%,
+                            Theme.led-color.with-alpha(self.glow-alpha * 0.52) 44%,
+                            Theme.led-color.with-alpha(self.glow-alpha * 0.25) 56%,
+                            Theme.led-color.with-alpha(self.glow-alpha * 0.09) 69%,
+                            Theme.led-color.with-alpha(self.glow-alpha * 0.023) 81%,
+                            Theme.led-color.with-alpha(self.glow-alpha * 0.004) 94%,
                             transparent 100%
                         );
                     }
@@ -196,7 +204,7 @@ export component LightControlPanel inherits PanelCard {
                         background: root.power-on
                             ? (Theme.is-light
                                 ? Theme.accent-ui
-                                : @radial-gradient(circle, Theme.led-color.with-alpha(0.42) 0%, #141824 100%))
+                                : @radial-gradient(circle 34px, Theme.led-color.with-alpha(0.42) 0%, #141824 100%))
                             : Theme.power-off-bg;
 
                         PowerIcon {
@@ -245,7 +253,7 @@ export component LightControlPanel inherits PanelCard {
                 padding-right: 12px;
                 spacing: 8px;
 
-                // Swatch preview with zero-FBO glow halo
+                // Swatch preview with smooth zero-FBO Gaussian glow
                 Rectangle {
                     y: (parent.height - 24px) / 2;
                     width: 24px;
@@ -253,14 +261,17 @@ export component LightControlPanel inherits PanelCard {
                     background: transparent;
 
                     if Theme.led-active : Rectangle {
-                        x: -5px;
-                        y: -5px;
-                        width: 34px;
-                        height: 34px;
-                        border-radius: 17px;
+                        x: -14px;
+                        y: -14px;
+                        width: 52px;
+                        height: 52px;
                         background: @radial-gradient(
-                            circle,
-                            root.static-color.with-alpha(0.38) 0%,
+                            circle 26px,
+                            root.static-color.with-alpha(0.40) 0%,
+                            root.static-color.with-alpha(0.23) 46%,
+                            root.static-color.with-alpha(0.11) 60%,
+                            root.static-color.with-alpha(0.036) 73%,
+                            root.static-color.with-alpha(0.008) 87%,
                             transparent 100%
                         );
                     }

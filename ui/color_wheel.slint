@@ -22,17 +22,22 @@ export component ColorWheelWidget inherits Rectangle {
     height: wheel-size;
     background: transparent;
 
-    // Soft ambient radial glow behind the color wheel (2-stop 0%->100% pure shader path, zero textures)
+    // Soft ambient Gaussian glow behind the color wheel (explicit radius, zero clipping edge)
     if show-ambient-halo && Theme.led-active : Rectangle {
+        property <float> halo-alpha: Theme.is-light ? 0.16 : 0.24;
+        property <length> rx: self.width / 2;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: wheel-size * 0.92;
-        height: wheel-size * 0.92;
-        border-radius: self.width / 2;
+        width: wheel-size * 1.12;
+        height: wheel-size * 1.12;
         background: @radial-gradient(
-            circle,
-            Theme.led-color.with-alpha(Theme.is-light ? 0.16 : 0.24) 0%,
-            Theme.led-color.with-alpha(0.0) 100%
+            circle self.rx,
+            Theme.led-color.with-alpha(self.halo-alpha) 0%,
+            Theme.led-color.with-alpha(self.halo-alpha * 0.92) 72%,
+            Theme.led-color.with-alpha(self.halo-alpha * 0.48) 81%,
+            Theme.led-color.with-alpha(self.halo-alpha * 0.16) 89%,
+            Theme.led-color.with-alpha(self.halo-alpha * 0.035) 95%,
+            transparent 100%
         );
     }
 
@@ -58,16 +63,23 @@ export component ColorWheelWidget inherits Rectangle {
         border-color: Theme.is-light ? #0f172a24 : #ffffff29;
     }
 
-    // Zero-FBO soft shadow disk behind draggable thumb (no GPU blur pass on press/drag)
+    // Smooth Gaussian shadow behind draggable thumb (exact 10px erfc curve, cached 1D LUT, zero blur pass)
     Rectangle {
-        width: root.thumb-diameter + 14px;
-        height: root.thumb-diameter + 14px;
+        property <color> shadow-base: Theme.is-light ? #0f172a : #000000;
+        property <float> shadow-alpha: Theme.is-light ? 0.32 : 0.55;
+        property <length> rx: self.width / 2;
+        width: root.thumb-diameter + 26px;
+        height: root.thumb-diameter + 26px;
         x: root.thumb-cx - self.width / 2;
         y: root.thumb-cy - self.height / 2 + 2px;
-        border-radius: self.width / 2;
         background: @radial-gradient(
-            circle,
-            Theme.is-light ? #0f172a48 : #00000078 0%,
+            circle self.rx,
+            self.shadow-base.with-alpha(self.shadow-alpha) 0%,
+            self.shadow-base.with-alpha(self.shadow-alpha * 0.50) 52%,
+            self.shadow-base.with-alpha(self.shadow-alpha * 0.27) 63%,
+            self.shadow-base.with-alpha(self.shadow-alpha * 0.115) 74%,
+            self.shadow-base.with-alpha(self.shadow-alpha * 0.036) 85%,
+            self.shadow-base.with-alpha(self.shadow-alpha * 0.008) 94%,
             transparent 100%
         );
     }

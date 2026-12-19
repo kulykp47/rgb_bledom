@@ -69,21 +69,43 @@ component DualColorSlotCard inherits Rectangle {
             Rectangle {
                 width: 46px;
                 height: 34px;
-                border-radius: 10px;
-                background: #12151f;
-                border-width: 1px;
-                border-color: swatch-ta.has-hover ? Theme.border-strong : Theme.swatch-border;
-                clip: true;
+                background: transparent;
 
                 Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    background: root.slot-color.with-alpha(clamp(0.18 + (root.brightness / 100.0) * 0.82, 0.18, 1.0));
+                    property <float> glow-alpha: clamp(root.brightness / 100.0 * 0.42, 0.08, 0.42);
+                    x: -14px;
+                    y: -14px;
+                    width: 74px;
+                    height: 62px;
+                    background: @radial-gradient(
+                        ellipse 37px 31px,
+                        root.slot-color.with-alpha(self.glow-alpha) 0%,
+                        root.slot-color.with-alpha(self.glow-alpha * 0.65) 48%,
+                        root.slot-color.with-alpha(self.glow-alpha * 0.24) 68%,
+                        root.slot-color.with-alpha(self.glow-alpha * 0.06) 84%,
+                        transparent 100%
+                    );
                 }
 
-                swatch-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.swatch-clicked(); }
+                Rectangle {
+                    width: 46px;
+                    height: 34px;
+                    border-radius: 10px;
+                    background: #12151f;
+                    border-width: 1px;
+                    border-color: swatch-ta.has-hover ? Theme.border-strong : Theme.swatch-border;
+                    clip: true;
+
+                    Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        background: root.slot-color.with-alpha(clamp(0.18 + (root.brightness / 100.0) * 0.82, 0.18, 1.0));
+                    }
+
+                    swatch-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.swatch-clicked(); }
+                    }
                 }
             }
 
@@ -311,16 +333,19 @@ export component EffectsPanel inherits PanelCard {
                         height: 20px;
                         background: transparent;
 
-                        // Zero-FBO radial glow behind playhead
+                        // Smooth zero-FBO Gaussian glow behind playhead
                         Rectangle {
-                            x: -7px;
-                            y: -7px;
-                            width: 34px;
-                            height: 34px;
-                            border-radius: 17px;
+                            x: -15px;
+                            y: -15px;
+                            width: 50px;
+                            height: 50px;
                             background: @radial-gradient(
-                                circle,
-                                root.playhead-color.with-alpha(0.62) 0%,
+                                circle 25px,
+                                root.playhead-color.with-alpha(0.66) 0%,
+                                root.playhead-color.with-alpha(0.46) 42%,
+                                root.playhead-color.with-alpha(0.20) 62%,
+                                root.playhead-color.with-alpha(0.06) 80%,
+                                root.playhead-color.with-alpha(0.01) 93%,
                                 transparent 100%
                             );
                         }

@@ -13,9 +13,6 @@ export component LedStripCard inherits PanelCard {
     property <color> diode-fill: lit
         ? strip-color.with-alpha(clamp(0.22 + strip-level * 0.78, 0.22, 1.0))
         : #ffffff0f;
-    property <color> diode-glow: lit
-        ? strip-color.with-alpha(clamp(strip-level * 0.56, 0.0, 0.56))
-        : transparent;
 
     corner-radius: 16px;
 
@@ -50,7 +47,7 @@ export component LedStripCard inherits PanelCard {
             }
         }
 
-        // Dark strip rail with ambient diffuser + 24 LED diodes (zero-FBO pure shader glows)
+        // Dark strip rail with ambient diffuser + 24 LED diodes (smooth zero-FBO Gaussian glows)
         Rectangle {
             height: 34px;
             border-radius: 12px;
@@ -59,15 +56,20 @@ export component LedStripCard inherits PanelCard {
             border-color: #ffffff14;
             clip: true;
 
-            // Ambient strip glow inside track (2-stop 0%->100% pure shader path)
+            // Ambient strip glow inside track
             if root.lit : Rectangle {
+                property <float> diffuser-alpha: clamp(root.strip-level * 0.30, 0.0, 0.30);
+                property <length> rx: self.width / 2;
+                property <length> ry: self.height / 2;
                 x: 0px;
                 y: 0px;
                 width: parent.width;
                 height: parent.height;
                 background: @radial-gradient(
-                    circle,
-                    root.strip-color.with-alpha(clamp(root.strip-level * 0.28, 0.0, 0.28)) 0%,
+                    ellipse self.rx self.ry,
+                    root.strip-color.with-alpha(self.diffuser-alpha) 0%,
+                    root.strip-color.with-alpha(self.diffuser-alpha * 0.55) 45%,
+                    root.strip-color.with-alpha(self.diffuser-alpha * 0.16) 76%,
                     transparent 100%
                 );
             }
@@ -75,24 +77,30 @@ export component LedStripCard inherits PanelCard {
             HorizontalLayout {
                 padding-left: 14px;
                 padding-right: 14px;
-                padding-top: 3px;
-                padding-bottom: 3px;
+                padding-top: 1px;
+                padding-bottom: 1px;
                 spacing: 6px;
 
                 for _[i] in 24 : Rectangle {
                     horizontal-stretch: 1;
-                    height: 28px;
+                    height: 32px;
                     background: transparent;
 
-                    // Soft diode bloom halo (zero FBOs, zero Gaussian blur passes)
+                    // Soft Gaussian diode bloom halo (zero FBOs, zero sharp edge)
                     if root.lit : Rectangle {
-                        x: -6px;
+                        property <float> bloom-alpha: clamp(root.strip-level * 0.62, 0.0, 0.62);
+                        property <length> rx: self.width / 2;
+                        property <length> ry: self.height / 2;
+                        x: -10px;
                         y: 0px;
-                        width: parent.width + 12px;
+                        width: parent.width + 20px;
                         height: parent.height;
                         background: @radial-gradient(
-                            circle,
-                            root.diode-glow 0%,
+                            ellipse self.rx self.ry,
+                            root.strip-color.with-alpha(self.bloom-alpha) 0%,
+                            root.strip-color.with-alpha(self.bloom-alpha * 0.58) 42%,
+                            root.strip-color.with-alpha(self.bloom-alpha * 0.22) 66%,
+                            root.strip-color.with-alpha(self.bloom-alpha * 0.05) 85%,
                             transparent 100%
                         );
                     }

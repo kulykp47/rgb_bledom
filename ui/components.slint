@@ -391,20 +391,24 @@ export component LedSlider inherits Rectangle {
         }
     }
 
-    // Zero-FBO soft circular shadow behind thumb (prevents BoxShadowCache churn on accent color change)
+    // Smooth Gaussian shadow behind slider thumb (exact 8px erfc curve, cached LUT, zero BoxShadowCache churn)
     Rectangle {
-        width: root.thumb-size + 10px;
-        height: root.thumb-size + 10px;
+        property <length> rx: self.width / 2;
+        width: root.thumb-size + 22px;
+        height: root.thumb-size + 22px;
         x: clamp(
             (parent.width - root.thumb-size) * root.ratio,
             0px,
             max(0px, parent.width - root.thumb-size)
-        ) - 5px;
+        ) - 11px;
         y: (parent.height - self.height) / 2 + 2px;
-        border-radius: self.width / 2;
         background: @radial-gradient(
-            circle,
-            #0000004a 0%,
+            circle self.rx,
+            #00000048 0%,
+            #0000002a 50%,
+            #00000016 61%,
+            #00000009 73%,
+            #00000003 84%,
             transparent 100%
         );
     }

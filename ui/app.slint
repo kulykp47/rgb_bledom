@@ -195,27 +195,38 @@ export component AppWindow inherits Window {
 
     property <bool> wide-layout: self.width >= 900px;
 
-    // Dynamic ambient LED glow layers at top of canvas (2-stop 0%->100% pure shader path, zero textures)
+    // Dynamic ambient LED glow layers at top of canvas (explicit ellipse radii, smooth Gaussian fade, zero edge cutoff)
     Rectangle {
-        x: -parent.width * 0.06;
-        y: -110px;
-        width: parent.width * 0.78;
-        height: 410px;
+        property <length> rx: self.width / 2;
+        property <length> ry: self.height / 2;
+        x: -parent.width * 0.12;
+        y: -150px;
+        width: parent.width * 0.90;
+        height: 480px;
         background: @radial-gradient(
-            circle,
-            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.80) 0%,
+            ellipse self.rx self.ry,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.85) 0%,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.56) 32%,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.24) 58%,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.06) 80%,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.01) 93%,
             transparent 100%
         );
     }
 
     Rectangle {
-        x: parent.width * 0.38;
-        y: -100px;
-        width: parent.width * 0.64;
-        height: 330px;
+        property <length> rx: self.width / 2;
+        property <length> ry: self.height / 2;
+        x: parent.width * 0.34;
+        y: -130px;
+        width: parent.width * 0.76;
+        height: 410px;
         background: @radial-gradient(
-            circle,
-            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.45) 0%,
+            ellipse self.rx self.ry,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.48) 0%,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.28) 38%,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.10) 68%,
+            Theme.led-color.with-alpha(Theme.ambient-alpha * 0.02) 88%,
             transparent 100%
         );
     }
@@ -290,16 +301,19 @@ export component AppWindow inherits Window {
                             height: 42px;
                             background: transparent;
 
-                            // Zero-FBO ambient halo behind brand tile
+                            // Smooth zero-FBO Gaussian glow behind brand tile
                             if Theme.led-active : Rectangle {
-                                x: -11px;
-                                y: -11px;
-                                width: 64px;
-                                height: 64px;
-                                border-radius: 32px;
+                                x: -24px;
+                                y: -24px;
+                                width: 90px;
+                                height: 90px;
                                 background: @radial-gradient(
-                                    circle,
-                                    Theme.led-color.with-alpha(0.24) 0%,
+                                    circle 45px,
+                                    Theme.led-color.with-alpha(0.28) 0%,
+                                    Theme.led-color.with-alpha(0.20) 46%,
+                                    Theme.led-color.with-alpha(0.09) 65%,
+                                    Theme.led-color.with-alpha(0.025) 82%,
+                                    Theme.led-color.with-alpha(0.004) 94%,
                                     transparent 100%
                                 );
                             }
